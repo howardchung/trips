@@ -218,7 +218,7 @@ const PNW_BORDER_POINTS: [number, number][] = [
   [-116.5, 49.0],
 ];
 
-function getPNWBorderCountry(
+export function getPNWBorderCountry(
   lat: number,
   lng: number
 ): 'United States' | 'Canada' | null {

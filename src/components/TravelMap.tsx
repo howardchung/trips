@@ -582,7 +582,7 @@ function TravelMapInner({
                 <div className="space-y-2 pt-1">
                   <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
                     <span className="text-xs font-medium text-slate-600">
-                      Hide Seattle (origin)
+                      Hide Washington &amp; Oregon
                     </span>
                     <button
                       type="button"

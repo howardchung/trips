@@ -1,5 +1,9 @@
 import { AtlasDataset, PlaceVisit, Trip } from '../types/travel';
-import { GEO_VERSION, haversineKm, resolveNearestCity } from '../data/worldCities';
+import {
+  GEO_VERSION,
+  getPNWBorderCountry,
+  resolveNearestCity,
+} from '../data/worldCities';
 import {
   extractDistinctCities,
   formatMultiCityTitle,
@@ -7,24 +11,69 @@ import {
   kmToMiles,
 } from './formatters';
 
-const SEATTLE_LAT = 47.6062;
-const SEATTLE_LNG = -122.3321;
-const SEATTLE_RADIUS_KM = 45;
+/**
+ * South-to-north waypoints along the eastern border of Oregon and Washington
+ * with Idaho (42°N OR–ID–NV tripoint -> Snake River / Hells Canyon -> 49°N).
+ * West of this curve (within lat 42.0..49.0 and south of the US–Canada border)
+ * lies Washington and Oregon; east lies Idaho.
+ */
+const WA_OR_EAST_BORDER: [number, number][] = [
+  [42.0, -117.026],
+  [43.82, -117.026],
+  [44.25, -116.92],
+  [44.85, -116.85],
+  [45.55, -116.46],
+  [46.0, -116.915],
+  [46.42, -117.031],
+  [49.05, -117.031],
+];
 
-export function isSeattleCoord(lat: number, lng: number): boolean {
-  return haversineKm(lat, lng, SEATTLE_LAT, SEATTLE_LNG) <= SEATTLE_RADIUS_KM;
+function getWaOrEastBorderLng(lat: number): number {
+  for (let i = 0; i < WA_OR_EAST_BORDER.length - 1; i++) {
+    const [lat1, lng1] = WA_OR_EAST_BORDER[i];
+    const [lat2, lng2] = WA_OR_EAST_BORDER[i + 1];
+    if (lat >= lat1 && lat <= lat2) {
+      const t = lat2 === lat1 ? 0 : (lat - lat1) / (lat2 - lat1);
+      return lng1 + t * (lng2 - lng1);
+    }
+  }
+  return -117.031;
 }
 
-export function isSeattlePlace(place: PlaceVisit): boolean {
-  if (place.city.trim().toLowerCase() === 'seattle') return true;
-  return isSeattleCoord(place.lat, place.lng);
+export function isWashingtonOrOregonCoord(lat: number, lng: number): boolean {
+  // Quick bounding box: OR south border (42°N) to WA north border (49°N),
+  // Pacific coast (-125°W) to Hells Canyon easternmost bend (-116.45°W)
+  if (lat < 42.0 || lat > 49.0 || lng < -125.0 || lng > -116.45) {
+    return false;
+  }
+
+  // Respect the US–Canada border so Victoria, Vancouver, and BC are never hidden
+  if (lat >= 45.5 && getPNWBorderCountry(lat, lng) === 'Canada') {
+    return false;
+  }
+
+  // Respect the WA/OR–Idaho eastern border so Idaho is not hidden
+  if (lng > getWaOrEastBorderLng(lat)) {
+    return false;
+  }
+
+  return true;
+}
+
+export function isWashingtonOrOregonPlace(place: PlaceVisit): boolean {
+  return isWashingtonOrOregonCoord(place.lat, place.lng);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function cleanTripMetadata(
   trip: Trip,
-  remainingPlaces: PlaceVisit[]
+  remainingPlaces: PlaceVisit[],
+  removedPlaces: PlaceVisit[]
 ): Trip {
-  // Determine dominant non-Seattle city/region/country
+  // Determine dominant remaining city/region/country
   const cityScore = new Map<
     string,
     { score: number; city: string; country: string; lat: number; lng: number }
@@ -56,6 +105,21 @@ function cleanTripMetadata(
     if (item.score > dominant.score) dominant = item;
   }
 
+  const removedCityNames = Array.from(
+    new Set(
+      removedPlaces
+        .map((p) => p.city.trim())
+        .filter((c) => c.length > 0 && !isCoordinateLabel(c))
+    )
+  );
+  const removedCityRegex =
+    removedCityNames.length > 0
+      ? new RegExp(
+          `\\b(${removedCityNames.map(escapeRegExp).join('|')})\\b`,
+          'i'
+        )
+      : null;
+
   const looksAutoTitle =
     /^.+ · [A-Z][a-z]{2} \d{4}$/.test(trip.title) ||
     /^.+ & .+$/.test(trip.title) ||
@@ -63,12 +127,20 @@ function cleanTripMetadata(
     isCoordinateLabel(trip.title);
 
   let title = trip.title;
-  if (/\bseattle\b/i.test(title) || looksAutoTitle) {
+  if (
+    removedPlaces.length > 0 &&
+    (looksAutoTitle || (removedCityRegex && removedCityRegex.test(title)))
+  ) {
     title = formatMultiCityTitle(remainingPlaces, trip.startDate);
   }
 
   let summary = trip.summary;
-  if (/\bseattle\b/i.test(summary) || isCoordinateLabel(summary)) {
+  if (
+    removedPlaces.length > 0 &&
+    (summary.startsWith('Imported from Google Timeline covering') ||
+      (removedCityRegex && removedCityRegex.test(summary)) ||
+      isCoordinateLabel(summary))
+  ) {
     const distinctCities = extractDistinctCities(remainingPlaces);
     const summaryCities =
       distinctCities.length === 0
@@ -83,26 +155,20 @@ function cleanTripMetadata(
         remainingPlaces.length === 1 ? 'stop' : 'stops'
       } across ${summaryCities}.`;
     } else {
-      summary = summary
-        .replace(/\bSeattle,\s*/gi, '')
-        .replace(/,\s*Seattle\b/gi, '')
-        .replace(/\bSeattle\b/gi, distinctCities[0] || dominant.city);
+      for (const city of removedCityNames) {
+        const escaped = escapeRegExp(city);
+        summary = summary
+          .replace(new RegExp(`\\b${escaped},\\s*`, 'gi'), '')
+          .replace(new RegExp(`,\\s*${escaped}\\b`, 'gi'), '')
+          .replace(new RegExp(`\\b${escaped}\\b`, 'gi'), distinctCities[0] || dominant.city);
+      }
     }
   }
 
   let region = trip.region;
   let country = trip.country;
-  if (
-    trip.region.trim().toLowerCase() === 'washington' &&
-    dominant.country !== 'United States'
-  ) {
-    const resolved = resolveNearestCity(dominant.lat, dominant.lng);
-    region = resolved.region;
-    country = dominant.country;
-  } else if (
-    trip.region.trim().toLowerCase() === 'washington' &&
-    dominant.city.trim().toLowerCase() !== 'seattle'
-  ) {
+  const lowerRegion = trip.region.trim().toLowerCase();
+  if (lowerRegion === 'washington' || lowerRegion === 'oregon') {
     const resolved = resolveNearestCity(dominant.lat, dominant.lng);
     region = resolved.region;
     country = dominant.country;
@@ -127,11 +193,22 @@ function cleanTripMetadata(
 }
 
 /**
- * Returns a non-destructive derived dataset with Seattle (origin/home metro)
- * stops, Seattle-only trips, and Seattle-connected route legs excluded.
+ * Returns a non-destructive derived dataset with Washington and Oregon
+ * stops, WA/OR-only trips, and WA/OR-connected route legs excluded.
  */
 export function filterOutSeattle(dataset: AtlasDataset): AtlasDataset {
-  const places = dataset.places.filter((p) => !isSeattlePlace(p));
+  const places: PlaceVisit[] = [];
+  const removedByTrip = new Map<string, PlaceVisit[]>();
+
+  for (const p of dataset.places) {
+    if (isWashingtonOrOregonPlace(p)) {
+      const removedList = removedByTrip.get(p.tripId);
+      if (removedList) removedList.push(p);
+      else removedByTrip.set(p.tripId, [p]);
+    } else {
+      places.push(p);
+    }
+  }
 
   const placesByTrip = new Map<string, PlaceVisit[]>();
   for (const p of places) {
@@ -149,10 +226,16 @@ export function filterOutSeattle(dataset: AtlasDataset): AtlasDataset {
   for (const trip of dataset.trips) {
     const remaining = placesByTrip.get(trip.id);
     if (!remaining || remaining.length === 0) continue;
-    if (/^seattle\s+home\s+archive$/i.test(trip.title.trim())) continue;
+    const lowerRegion = trip.region.trim().toLowerCase();
+    if (
+      /home\s+archive$/i.test(trip.title.trim()) &&
+      (lowerRegion === 'washington' || lowerRegion === 'oregon')
+    ) {
+      continue;
+    }
 
     keptTripIds.add(trip.id);
-    trips.push(cleanTripMetadata(trip, remaining));
+    trips.push(cleanTripMetadata(trip, remaining, removedByTrip.get(trip.id) || []));
   }
 
   const keptPlaces = places.filter((p) => keptTripIds.has(p.tripId));
@@ -162,7 +245,10 @@ export function filterOutSeattle(dataset: AtlasDataset): AtlasDataset {
     if (r.path.length === 0) return false;
     const start = r.path[0];
     const end = r.path[r.path.length - 1];
-    if (isSeattleCoord(start[0], start[1]) || isSeattleCoord(end[0], end[1])) {
+    if (
+      isWashingtonOrOregonCoord(start[0], start[1]) ||
+      isWashingtonOrOregonCoord(end[0], end[1])
+    ) {
       return false;
     }
     return true;

@@ -150,10 +150,11 @@ export function TripsView({
               type="button"
               role="switch"
               aria-checked={excludeSeattle}
+              aria-label="Hide Washington and Oregon"
               onClick={() => onToggleExcludeSeattle(!excludeSeattle)}
               className="inline-flex items-center justify-between sm:justify-start gap-2.5 px-3 py-2 bg-white border border-slate-200 hover:border-slate-300 rounded-lg text-xs font-medium text-slate-700 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
             >
-              <span>Hide Seattle</span>
+              <span>Hide WA &amp; OR</span>
               <span
                 aria-hidden="true"
                 className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
