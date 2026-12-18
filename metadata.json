@@ -1,0 +1,6 @@
+{
+  "name": "Where In the World Was Howard Chung?",
+  "description": "An interactive travel atlas and custom photo album viewer powered by Google Timeline JSON and ZIP exports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
