@@ -20,7 +20,7 @@ export type PlaceCategory =
 
 export type MapStyleId = 'roadmap' | 'terrain' | 'hybrid' | 'dark';
 
-export type ActiveView = 'map' | 'trips' | 'stats';
+export type ActiveView = 'map' | 'stats';
 
 export interface PlaceVisit {
   id: string;

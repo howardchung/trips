@@ -7,7 +7,6 @@ interface TopBarProps {
 
 const NAV_ITEMS: { id: ActiveView; label: string }[] = [
   { id: 'map', label: 'World Map' },
-  { id: 'trips', label: 'Trips' },
   { id: 'stats', label: 'Travel Ledger' },
 ];
 

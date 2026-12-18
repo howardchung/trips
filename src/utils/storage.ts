@@ -63,15 +63,3 @@ export async function clearSavedAtlas(): Promise<void> {
     // Ignore storage clear errors
   }
 }
-
-export function triggerJsonDownload(filename: string, jsonText: string): void {
-  const blob = new Blob([jsonText], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}

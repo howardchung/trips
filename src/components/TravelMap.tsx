@@ -453,7 +453,7 @@ function TravelMapInner({
       onAddCustomPlace({
         name: 'New Custom Pin',
         city: targetTrip?.region || 'Custom Location',
-        country: targetTrip?.country || 'World',
+        country: targetTrip?.country || '',
         lat: Number(latLng.lat.toFixed(5)),
         lng: Number(latLng.lng.toFixed(5)),
         startTime: targetTrip?.startDate || new Date().toISOString(),
@@ -635,8 +635,12 @@ function TravelMapInner({
                   style={{ backgroundColor: selectedTrip.color }}
                   aria-hidden="true"
                 />
-                <span>{selectedTrip.country}</span>
-                <span aria-hidden="true">·</span>
+                {selectedTrip.country && selectedTrip.country !== 'Global' && (
+                  <>
+                    <span>{selectedTrip.country}</span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
                 <span className="font-mono tabular-nums">
                   {formatDateRange(selectedTrip.startDate, selectedTrip.endDate)}
                 </span>
@@ -660,7 +664,9 @@ function TravelMapInner({
             <div>
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs text-slate-500 truncate">
-                  {selectedPlace.city}, {selectedPlace.country}
+                  {[selectedPlace.city, selectedPlace.country]
+                    .filter((v) => v && v !== 'Global')
+                    .join(', ')}
                 </div>
                 <button
                   type="button"
@@ -849,8 +855,12 @@ function TravelMapInner({
                             style={{ backgroundColor: trip.color }}
                             aria-hidden="true"
                           />
-                          <span className="truncate max-w-[140px]">{trip.country}</span>
-                          <span aria-hidden="true">·</span>
+                          {trip.country && trip.country !== 'Global' && (
+                            <>
+                              <span className="truncate max-w-[140px]">{trip.country}</span>
+                              <span aria-hidden="true">·</span>
+                            </>
+                          )}
                           <span className="font-mono tabular-nums shrink-0">
                             {formatDateRange(trip.startDate, trip.endDate)}
                           </span>

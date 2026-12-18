@@ -6,20 +6,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { TopBar } from './components/TopBar';
 import { TravelMap } from './components/TravelMap';
-import { TripsView } from './components/TripsView';
 import { StatsView } from './components/StatsView';
 import {
   ActiveView,
   AtlasDataset,
   PlaceVisit,
-  Trip,
 } from './types/travel';
 import {
   clearSavedAtlas,
   loadSavedAtlas,
   saveAtlas,
 } from './utils/storage';
-import { parseTimelineBlob } from './utils/timelineParser';
+import { PARSER_VERSION, parseTimelineBlob } from './utils/timelineParser';
 import {
   filterLongTrips,
   filterOutSeattle,
@@ -146,7 +144,7 @@ export default function App() {
           const contentType = headRes?.headers.get('content-type') || '';
           if (headRes && headRes.ok && !contentType.includes('text/html')) {
             bundledFile = candidate;
-            bundledSignature = `${candidate}:${headRes.headers.get('content-length') || ''}:${headRes.headers.get('last-modified') || ''}`;
+            bundledSignature = `${candidate}:${headRes.headers.get('content-length') || ''}:${headRes.headers.get('last-modified') || ''}:p${PARSER_VERSION}`;
             break;
           }
         }
@@ -251,19 +249,6 @@ export default function App() {
     [showNotice]
   );
 
-  const handleUpdateTrip = useCallback(
-    (tripId: string, updates: Partial<Trip>) => {
-      setDataset((prev) => ({
-        ...prev,
-        trips: prev.trips.map((t) =>
-          t.id === tripId ? { ...t, ...updates } : t
-        ),
-      }));
-      showNotice('Saved trip changes.');
-    },
-    [showNotice]
-  );
-
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#F8F9FA] text-slate-950">
       {quotaExceeded && (
@@ -300,18 +285,6 @@ export default function App() {
           onSelectPlace={setSelectedPlaceId}
           onUpdatePlace={handleUpdatePlace}
           onAddCustomPlace={handleAddCustomPlace}
-        />
-      )}
-
-      {activeView === 'trips' && (
-        <TripsView
-          dataset={displayDataset}
-          excludeSeattle={excludeSeattle}
-          onToggleExcludeSeattle={handleToggleExcludeSeattle}
-          longTripsOnly={longTripsOnly}
-          onToggleLongTripsOnly={handleToggleLongTripsOnly}
-          onFocusTripOnMap={handleFocusTripOnMap}
-          onUpdateTrip={handleUpdateTrip}
         />
       )}
 

@@ -3,14 +3,12 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronRight,
-  Download,
   MapPin,
   Plane,
 } from 'lucide-react';
 import { AtlasDataset, TransportMode, TravelRoute } from '../types/travel';
 import { resolveNearestCity } from '../data/worldCities';
 import { formatDistance, formatShortDate, kmToMiles } from '../utils/formatters';
-import { triggerJsonDownload } from '../utils/storage';
 
 interface StatsViewProps {
   dataset: AtlasDataset;
@@ -67,7 +65,13 @@ export function StatsView({
   const [expandedFlightYears, setExpandedFlightYears] = useState<Record<number, boolean>>({});
   const [countrySort, setCountrySort] = useState<'earliest' | 'newest'>('earliest');
   const stats = useMemo(() => {
-    const countries = new Set(dataset.places.map((p) => p.country).filter(Boolean));
+    const isValidCountry = (c?: string) => {
+      const trimmed = (c || '').trim();
+      return trimmed.length > 0 && trimmed.toLowerCase() !== 'global';
+    };
+    const countries = new Set(
+      dataset.places.map((p) => p.country?.trim()).filter(isValidCountry)
+    );
     const cities = new Set(dataset.places.map((p) => p.city).filter(Boolean));
     const totalKm = dataset.trips.reduce((sum, t) => sum + (t.totalDistanceKm || 0), 0);
 
@@ -177,7 +181,7 @@ export function StatsView({
 
     for (const p of dataset.places) {
       const country = p.country?.trim();
-      if (!country) continue;
+      if (!isValidCountry(country)) continue;
       const ms = new Date(p.startTime).getTime();
       const validMs = Number.isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms;
       const existing = countryMap.get(country);
@@ -257,39 +261,20 @@ export function StatsView({
     setExpandedFlightYears(nextState);
   };
 
-  const handleExportArchive = () => {
-    const filename = `howard-chung-atlas-${new Date().toISOString().slice(0, 10)}.json`;
-    triggerJsonDownload(filename, JSON.stringify(dataset, null, 2));
-  };
-
   return (
     <main className="flex-1 overflow-y-auto bg-[#F8F9FA]">
       <div className="max-w-6xl mx-auto px-6 lg:px-8 py-10 space-y-10">
         {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-slate-200">
-          <div>
-            <p className="text-xs font-medium text-slate-500">
-              Source: {dataset.source.fileName} · {dataset.source.formatDetected}
-            </p>
-            <h1 className="font-editorial text-3xl sm:text-4xl font-semibold tracking-tight text-slate-950 mt-1.5">
-              Travel Ledger &amp; Archive
-            </h1>
-            <p className="text-sm text-slate-600 mt-2 max-w-2xl leading-relaxed">
-              Distance logged, destinations visited, and year-by-year cadence distilled from Howard Chung’s Timeline records.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              type="button"
-              onClick={handleExportArchive}
-              disabled={dataset.trips.length === 0 && dataset.places.length === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 hover:border-slate-300 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Export Atlas JSON</span>
-            </button>
-          </div>
+        <div className="pb-8 border-b border-slate-200">
+          <p className="text-xs font-medium text-slate-500">
+            Source: {dataset.source.fileName} · {dataset.source.formatDetected}
+          </p>
+          <h1 className="font-editorial text-3xl sm:text-4xl font-semibold tracking-tight text-slate-950 mt-1.5">
+            Travel Ledger &amp; Archive
+          </h1>
+          <p className="text-sm text-slate-600 mt-2 max-w-2xl leading-relaxed">
+            Distance logged, destinations visited, and year-by-year cadence distilled from Howard Chung’s Timeline records.
+          </p>
         </div>
 
         {/* Full-Width 4-Column KPI Row */}
@@ -542,12 +527,16 @@ export function StatsView({
                                     />
                                     <span>{flight.destCity}</span>
                                   </div>
-                                  {(flight.originCountry !== flight.destCountry ||
-                                    flight.originCountry !== 'United States') && (
-                                    <div className="text-[11px] text-slate-500 mt-0.5">
-                                      {flight.originCountry} → {flight.destCountry}
-                                    </div>
-                                  )}
+                                  {flight.originCountry &&
+                                    flight.destCountry &&
+                                    flight.originCountry !== 'Global' &&
+                                    flight.destCountry !== 'Global' &&
+                                    (flight.originCountry !== flight.destCountry ||
+                                      flight.originCountry !== 'United States') && (
+                                      <div className="text-[11px] text-slate-500 mt-0.5">
+                                        {flight.originCountry} → {flight.destCountry}
+                                      </div>
+                                    )}
                                 </td>
                                 <td className="py-3 px-4">
                                   <button
@@ -699,7 +688,9 @@ export function StatsView({
                         {place.name}
                       </td>
                       <td className="py-3.5 px-4 text-slate-600 text-xs">
-                        {place.city}, {place.country}
+                        {[place.city, place.country]
+                          .filter((v) => v && v !== 'Global')
+                          .join(', ')}
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono text-xs text-slate-700 tabular-nums">
                         {place.visitCount}

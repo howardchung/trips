@@ -105,6 +105,8 @@ interface RawTripMemory {
   distanceFromOriginKm?: number;
 }
 
+export const PARSER_VERSION = 8;
+
 export interface ParseProgress {
   stage: string;
   detail: string;
@@ -183,17 +185,157 @@ function normalizeIsoTime(input: unknown): string | null {
   return null;
 }
 
-function mapActivityMode(rawType?: string, distKm = 0): TransportMode {
+function sanitizeActivityDistanceKm(
+  rawDistMeters: number,
+  straightKm: number,
+  isFlight: boolean
+): number {
+  if (!(rawDistMeters > 0)) return straightKm;
+  const rawKm = rawDistMeters / 1000;
+  // Guard against Google Timeline null-island glitches (e.g. 12,343 km for a 200 m drive)
+  // and double-counted flight distances
+  const maxRatio = isFlight ? 1.45 : 2.2;
+  const maxExcess = isFlight ? 250 : 300;
+  if (straightKm < 5 && rawKm > 250) {
+    return straightKm;
+  }
+  if (rawKm > straightKm * maxRatio && rawKm - straightKm > maxExcess) {
+    return straightKm;
+  }
+  return rawKm;
+}
+
+function mapActivityMode(
+  rawType?: string,
+  straightKm = 0,
+  durationHours = 0
+): TransportMode {
   const t = (rawType || '').toUpperCase();
-  if (t.includes('FLY')) return 'flight';
+  if (t.includes('FLY')) {
+    // Reject short drives around airports misclassified by Google as FLYING
+    return straightKm >= 80 ? 'flight' : 'drive';
+  }
+
+  // Google Timeline occasionally mislabels real flights as IN_TRAIN, IN_PASSENGER_VEHICLE,
+  // or UNKNOWN_ACTIVITY_TYPE. Straight-line speeds >= 250 km/h over >= 180 km are airborne
+  // (faster than any car, ferry, or even high-speed rail including stations/curvature).
+  if (
+    straightKm >= 180 &&
+    durationHours > 0.2 &&
+    durationHours <= 18 &&
+    straightKm / durationHours >= 250
+  ) {
+    return 'flight';
+  }
+
   if (t.includes('TRAIN') || t.includes('RAIL')) return 'train';
   if (t.includes('SUBWAY') || t.includes('TRAM') || t.includes('BUS') || t.includes('TRANSIT')) return 'transit';
   if (t.includes('FERRY') || t.includes('BOAT') || t.includes('SAIL')) return 'ferry';
   if (t.includes('WALK') || t.includes('RUN') || t.includes('HIK')) return 'walk';
   if (t.includes('CYCL') || t.includes('BIK')) return 'cycling';
   if (t.includes('VEHICLE') || t.includes('DRIV') || t.includes('CAR') || t.includes('MOTOR')) return 'drive';
-  if (distKm > 450) return 'flight';
+
   return 'other';
+}
+
+/**
+ * Recovers genuine flights where Google Timeline omitted the activity segment
+ * entirely and jumped directly from a departure-city visit to an arrival-city
+ * visit (e.g., merging the flight duration into the airport arrival visit).
+ * Thresholds (>= 350 km and >= 210 km/h straight-line average, <= 20 h) cleanly
+ * exclude drives, cruises, multi-day gaps, and even European high-speed trains.
+ */
+function recoverMissingFlightsFromVisits(
+  visits: RawVisit[],
+  activities: RawActivity[]
+): void {
+  if (visits.length < 2) return;
+
+  const existingFlights = activities
+    .filter((a) => a.mode === 'flight')
+    .map((a) => ({
+      startMs: new Date(a.startTime).getTime(),
+      endMs: new Date(a.endTime).getTime(),
+      startLat: a.startLat,
+      startLng: a.startLng,
+      endLat: a.endLat,
+      endLng: a.endLng,
+      straightKm: haversineKm(a.startLat, a.startLng, a.endLat, a.endLng),
+    }));
+
+  const sortedVisits = [...visits]
+    .map((v) => ({
+      v,
+      startMs: new Date(v.startTime).getTime(),
+      endMs: new Date(v.endTime).getTime(),
+    }))
+    .filter((x) => !Number.isNaN(x.startMs) && !Number.isNaN(x.endMs))
+    .sort((a, b) => a.startMs - b.startMs);
+
+  const WINDOW_PAD_MS = 3 * 3_600_000;
+
+  for (let i = 0; i < sortedVisits.length - 1; i++) {
+    const cur = sortedVisits[i];
+    const next = sortedVisits[i + 1];
+
+    const distKm = haversineKm(cur.v.lat, cur.v.lng, next.v.lat, next.v.lng);
+    if (distKm < 350) continue;
+
+    const gapHrs = (next.startMs - cur.endMs) / 3_600_000;
+    const spanHrs = (next.endMs - cur.endMs) / 3_600_000;
+    const effectiveHrs = gapHrs >= 0.25 ? gapHrs : Math.max(0.5, spanHrs);
+
+    if (effectiveHrs <= 0 || effectiveHrs > 20) continue;
+    if (distKm / effectiveHrs < 210) continue;
+
+    const recStartTime = cur.v.endTime;
+    const recEndTime = gapHrs >= 0.25 ? next.v.startTime : next.v.endTime;
+    const recStartMs = new Date(recStartTime).getTime();
+    const recEndMs = new Date(recEndTime).getTime();
+
+    const OVERLAP_TOLERANCE_MS = 15 * 60_000;
+    const alreadyCovered = existingFlights.some((f) => {
+      // A person cannot be on two overlapping flights at the same time (e.g., a
+      // visit-to-visit jump spanning connecting legs like CLT -> ATL -> SEA, or a
+      // flight whose GPS started mid-air).
+      const overlapMs = Math.min(f.endMs, recEndMs) - Math.max(f.startMs, recStartMs);
+      if (overlapMs > OVERLAP_TOLERANCE_MS) return true;
+
+      return (
+        f.startMs <= next.endMs + WINDOW_PAD_MS &&
+        f.endMs >= cur.startMs - WINDOW_PAD_MS &&
+        haversineKm(f.startLat, f.startLng, cur.v.lat, cur.v.lng) < 250 &&
+        haversineKm(f.endLat, f.endLng, next.v.lat, next.v.lng) < 250
+      );
+    });
+    if (alreadyCovered) continue;
+
+    const recovered: RawActivity = {
+      startLat: cur.v.lat,
+      startLng: cur.v.lng,
+      endLat: next.v.lat,
+      endLng: next.v.lng,
+      startTime: recStartTime,
+      endTime: recEndTime,
+      mode: 'flight',
+      distanceKm: distKm,
+      path: [
+        [cur.v.lat, cur.v.lng],
+        [next.v.lat, next.v.lng],
+      ],
+    };
+
+    activities.push(recovered);
+    existingFlights.push({
+      startMs: new Date(recovered.startTime).getTime(),
+      endMs: new Date(recovered.endTime).getTime(),
+      startLat: recovered.startLat,
+      startLng: recovered.startLng,
+      endLat: recovered.endLat,
+      endLng: recovered.endLng,
+      straightKm: distKm,
+    });
+  }
 }
 
 function inferCategory(name?: string, semanticType?: string): PlaceCategory {
@@ -224,6 +366,9 @@ function extractFromJsonObject(
     formatsFound.add('Google Timeline (semanticSegments)');
     rawCount += root.semanticSegments.length;
 
+    let explicitActivityCount = 0;
+    const pathFallbackActivities: RawActivity[] = [];
+
     for (const seg of root.semanticSegments) {
       if (!seg || typeof seg !== 'object') continue;
       const s = seg as Record<string, unknown>;
@@ -248,24 +393,36 @@ function extractFromJsonObject(
 
       // Visit
       if (s.visit && typeof s.visit === 'object') {
-        const visit = s.visit as Record<string, unknown>;
-        const top = (visit.topCandidate || {}) as Record<string, unknown>;
-        const coord =
-          parseLatLng(top.placeLocation) ||
-          parseLatLng(visit.placeLocation) ||
-          parseLatLng(top.latLng);
+        const startTz = s.startTimeTimezoneUtcOffsetMinutes;
+        const endTz = s.endTimeTimezoneUtcOffsetMinutes;
+        // A stationary place never jumps >= 2 hours in UTC offset (DST is only 1 hour).
+        // Google Timeline occasionally wraps an entire flight as a low-probability visit
+        // pinned to a mid-flight GPS ping (e.g., over Iceland on Paris -> Seattle).
+        const isFlightWrappedAsVisit =
+          typeof startTz === 'number' &&
+          typeof endTz === 'number' &&
+          Math.abs(endTz - startTz) >= 120;
 
-        if (coord) {
-          visits.push({
-            lat: coord[0],
-            lng: coord[1],
-            startTime,
-            endTime,
-            name: typeof top.name === 'string' ? top.name : undefined,
-            address: typeof top.address === 'string' ? top.address : undefined,
-            semanticType: typeof top.semanticType === 'string' ? top.semanticType : undefined,
-            placeId: typeof top.placeId === 'string' ? top.placeId : undefined,
-          });
+        if (!isFlightWrappedAsVisit) {
+          const visit = s.visit as Record<string, unknown>;
+          const top = (visit.topCandidate || {}) as Record<string, unknown>;
+          const coord =
+            parseLatLng(top.placeLocation) ||
+            parseLatLng(visit.placeLocation) ||
+            parseLatLng(top.latLng);
+
+          if (coord) {
+            visits.push({
+              lat: coord[0],
+              lng: coord[1],
+              startTime,
+              endTime,
+              name: typeof top.name === 'string' ? top.name : undefined,
+              address: typeof top.address === 'string' ? top.address : undefined,
+              semanticType: typeof top.semanticType === 'string' ? top.semanticType : undefined,
+              placeId: typeof top.placeId === 'string' ? top.placeId : undefined,
+            });
+          }
         }
       }
 
@@ -276,12 +433,44 @@ function extractFromJsonObject(
         const endCoord = parseLatLng(act.end);
         const top = (act.topCandidate || {}) as Record<string, unknown>;
         if (startCoord && endCoord) {
+          const straightKm = haversineKm(
+            startCoord[0],
+            startCoord[1],
+            endCoord[0],
+            endCoord[1]
+          );
+          const durationHours = Math.max(
+            0,
+            (new Date(endTime).getTime() - new Date(startTime).getTime()) / 3_600_000
+          );
+          let mode = mapActivityMode(
+            typeof top.type === 'string' ? top.type : undefined,
+            straightKm,
+            durationHours
+          );
+          if (
+            mode === 'flight' &&
+            straightKm < 450 &&
+            durationHours > 0 &&
+            straightKm / durationHours < 240
+          ) {
+            const startLoc = resolveNearestCity(startCoord[0], startCoord[1]);
+            const endLoc = resolveNearestCity(endCoord[0], endCoord[1]);
+            const isLocalAnchorageBushFlight =
+              (startLoc.city === 'Near Anchorage' && endLoc.city === 'Anchorage') ||
+              (startLoc.city === 'Anchorage' && endLoc.city === 'Near Anchorage');
+            if (isLocalAnchorageBushFlight) {
+              mode = 'other';
+            }
+          }
           const distMeters = typeof act.distanceMeters === 'number' ? act.distanceMeters : 0;
-          const distKm =
-            distMeters > 0
-              ? distMeters / 1000
-              : haversineKm(startCoord[0], startCoord[1], endCoord[0], endCoord[1]);
+          const distKm = sanitizeActivityDistanceKm(
+            distMeters,
+            straightKm,
+            mode === 'flight'
+          );
           if (distKm >= 0.4) {
+            explicitActivityCount += 1;
             activities.push({
               startLat: startCoord[0],
               startLng: startCoord[1],
@@ -289,7 +478,7 @@ function extractFromJsonObject(
               endLng: endCoord[1],
               startTime,
               endTime,
-              mode: mapActivityMode(typeof top.type === 'string' ? top.type : undefined, distKm),
+              mode,
               distanceKm: distKm,
               path: [startCoord, endCoord],
             });
@@ -297,7 +486,7 @@ function extractFromJsonObject(
         }
       }
 
-      // TimelinePath (breadcrumbs — sample start/end if no explicit visit/activity)
+      // TimelinePath (2-hour GPS breadcrumb chunks — keep only as non-flight fallback if no explicit activities exist)
       if (Array.isArray(s.timelinePath) && s.timelinePath.length >= 2) {
         const pts: [number, number][] = [];
         const step = Math.max(1, Math.floor(s.timelinePath.length / 18));
@@ -315,22 +504,31 @@ function extractFromJsonObject(
           }
         }
         if (pts.length >= 2) {
-          const distKm = haversineKm(pts[0][0], pts[0][1], pts[pts.length - 1][0], pts[pts.length - 1][1]);
+          const distKm = haversineKm(
+            pts[0][0],
+            pts[0][1],
+            pts[pts.length - 1][0],
+            pts[pts.length - 1][1]
+          );
           if (distKm >= 2) {
-            activities.push({
+            pathFallbackActivities.push({
               startLat: pts[0][0],
               startLng: pts[0][1],
               endLat: pts[pts.length - 1][0],
               endLng: pts[pts.length - 1][1],
               startTime,
               endTime,
-              mode: mapActivityMode(undefined, distKm),
+              mode: distKm > 35 ? 'drive' : 'other',
               distanceKm: distKm,
               path: pts,
             });
           }
         }
       }
+    }
+
+    if (explicitActivityCount === 0 && pathFallbackActivities.length > 0) {
+      activities.push(...pathFallbackActivities);
     }
   }
 
@@ -398,10 +596,26 @@ function extractFromJsonObject(
           path.push(endCoord);
 
           const rawDist = typeof as.distance === 'number' ? as.distance : 0;
-          const distKm =
-            rawDist > 0
-              ? rawDist / 1000
-              : haversineKm(startCoord[0], startCoord[1], endCoord[0], endCoord[1]);
+          const straightKm = haversineKm(
+            startCoord[0],
+            startCoord[1],
+            endCoord[0],
+            endCoord[1]
+          );
+          const durationHours = Math.max(
+            0,
+            (new Date(endTime).getTime() - new Date(startTime).getTime()) / 3_600_000
+          );
+          const mode = mapActivityMode(
+            typeof as.activityType === 'string' ? as.activityType : undefined,
+            straightKm,
+            durationHours
+          );
+          const distKm = sanitizeActivityDistanceKm(
+            rawDist,
+            straightKm,
+            mode === 'flight'
+          );
 
           if (distKm >= 0.4) {
             activities.push({
@@ -411,7 +625,7 @@ function extractFromJsonObject(
               endLng: endCoord[1],
               startTime,
               endTime,
-              mode: mapActivityMode(typeof as.activityType === 'string' ? as.activityType : undefined, distKm),
+              mode,
               distanceKm: distKm,
               path,
             });
@@ -670,6 +884,53 @@ function buildTripsFromParsedData(
   // Sort buckets newest first for editorial presentation
   buckets.sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
 
+  // Pre-assign each raw activity to at most ONE trip bucket so boundary flights are never duplicated
+  const bucketBounds = buckets.map((b, idx) => ({
+    idx,
+    isHomeBase: Boolean(b.isHomeBase),
+    startMs: new Date(b.startDate).getTime(),
+    endMs: new Date(b.endDate).getTime(),
+  }));
+
+  const activitiesByBucket = new Map<number, RawActivity[]>();
+  const MATCH_PADDING_MS = 1000 * 60 * 60 * 12;
+
+  for (const act of rawActivities) {
+    const actStart = new Date(act.startTime).getTime();
+    const actEnd = new Date(act.endTime).getTime();
+    if (Number.isNaN(actStart)) continue;
+    const midMs = Number.isNaN(actEnd) ? actStart : (actStart + actEnd) / 2;
+
+    let bestBucketIdx = -1;
+    let bestScore = Infinity;
+
+    for (const b of bucketBounds) {
+      if (midMs < b.startMs - MATCH_PADDING_MS || midMs > b.endMs + MATCH_PADDING_MS) {
+        continue;
+      }
+      // Prefer non-home trips over Home Archive, and exact containment over padded boundary matches
+      const distOutside =
+        midMs < b.startMs
+          ? b.startMs - midMs
+          : midMs > b.endMs
+          ? midMs - b.endMs
+          : 0;
+      const homePenalty = b.isHomeBase ? 1000 * 60 * 60 * 48 : 0;
+      const spanTieBreak = Math.min(b.endMs - b.startMs, 1000 * 60 * 60 * 24 * 365) * 1e-6;
+      const score = distOutside + homePenalty + spanTieBreak;
+      if (score < bestScore) {
+        bestScore = score;
+        bestBucketIdx = b.idx;
+      }
+    }
+
+    if (bestBucketIdx >= 0) {
+      const list = activitiesByBucket.get(bestBucketIdx);
+      if (list) list.push(act);
+      else activitiesByBucket.set(bestBucketIdx, [act]);
+    }
+  }
+
   // Cap extreme raw-file marker bloat per trip while retaining top representative stays
   const trips: Trip[] = [];
   const places: PlaceVisit[] = [];
@@ -719,19 +980,36 @@ function buildTripsFromParsedData(
     // Evenly sample long trips instead of truncating after N stops
     const tripPlaces = sampleTripPlacesEvenly(allUniquePlaces, MAX_STOPS_PER_TRIP);
 
-    // Match raw activities inside this trip's timeframe, or synthesize connecting legs between trip places
-    const tStartMs = new Date(bucket.startDate).getTime() - 1000 * 60 * 60 * 12;
-    const tEndMs = new Date(bucket.endDate).getTime() + 1000 * 60 * 60 * 12;
-    const matchedActivities = rawActivities.filter((a) => {
-      const ms = new Date(a.startTime).getTime();
-      return ms >= tStartMs && ms <= tEndMs;
-    });
+    const matchedActivities = activitiesByBucket.get(index) || [];
 
     let totalDistanceKm = 0;
 
-    if (matchedActivities.length > 0 && matchedActivities.length <= 120) {
-      matchedActivities.forEach((a, idx) => {
+    if (matchedActivities.length > 0) {
+      for (const a of matchedActivities) {
         totalDistanceKm += a.distanceKm;
+      }
+
+      // Always preserve every real flight segment; evenly sample non-flight legs if a trip has >120 segments
+      const flightActs = matchedActivities.filter((a) => a.mode === 'flight');
+      const otherActs = matchedActivities.filter((a) => a.mode !== 'flight');
+      const maxOther = Math.max(0, 120 - flightActs.length);
+
+      let keptOther = otherActs;
+      if (otherActs.length > maxOther) {
+        keptOther = [];
+        if (maxOther > 0) {
+          const step = otherActs.length / maxOther;
+          for (let i = 0; i < maxOther; i++) {
+            keptOther.push(otherActs[Math.floor(i * step)]);
+          }
+        }
+      }
+
+      const keptActivities = [...flightActs, ...keptOther].sort(
+        (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+      );
+
+      keptActivities.forEach((a, idx) => {
         routes.push({
           id: `route-${tripId}-${idx + 1}`,
           tripId,
@@ -752,7 +1030,8 @@ function buildTripsFromParsedData(
         routes.push({
           id: `route-${tripId}-${i + 1}`,
           tripId,
-          mode: d > 450 ? 'flight' : d > 35 ? 'drive' : 'walk',
+          // Never fabricate ghost flight segments from straight-line stop gaps
+          mode: d > 450 ? 'other' : d > 35 ? 'drive' : 'walk',
           distanceKm: Math.round(d * 10) / 10,
           startTime: a.endTime,
           endTime: b.startTime,
@@ -771,7 +1050,7 @@ function buildTripsFromParsedData(
 
     const summaryCities =
       allDistinctCities.length === 0
-        ? bucket.country !== 'Global'
+        ? bucket.country && bucket.country !== 'Global'
           ? bucket.country
           : 'multiple destinations'
         : allDistinctCities.length <= 5
@@ -998,6 +1277,9 @@ export async function parseTimelineBlob(
     tripMemories,
     formatsFound
   );
+
+  // Recover real flights where Google Timeline omitted the activity segment between distant visits
+  recoverMissingFlightsFromVisits(visits, activities);
 
   // If no visits were found but activities exist, derive places from activity endpoints
   if (visits.length === 0 && activities.length > 0) {

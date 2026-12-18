@@ -6,7 +6,7 @@ export interface WorldCityRef {
   lng: number;
 }
 
-export const GEO_VERSION = 4;
+export const GEO_VERSION = 7;
 
 /**
  * Built-in gazetteer of major global cities, hubs, and travel regions so
@@ -68,13 +68,57 @@ export const WORLD_CITIES: WorldCityRef[] = [
   { city: 'Washington, D.C.', region: 'District of Columbia', country: 'United States', lat: 38.9072, lng: -77.0369 },
   { city: 'Atlanta', region: 'Georgia', country: 'United States', lat: 33.749, lng: -84.388 },
   { city: 'Miami', region: 'Florida', country: 'United States', lat: 25.7617, lng: -80.1918 },
+  { city: 'Key West', region: 'Florida', country: 'United States', lat: 24.5551, lng: -81.78 },
   { city: 'Orlando', region: 'Florida', country: 'United States', lat: 28.5383, lng: -81.3792 },
   { city: 'New Orleans', region: 'Louisiana', country: 'United States', lat: 29.9511, lng: -90.0715 },
   { city: 'Nashville', region: 'Tennessee', country: 'United States', lat: 36.1627, lng: -86.7816 },
+  { city: 'Raleigh', region: 'North Carolina', country: 'United States', lat: 35.7796, lng: -78.6382 },
+  { city: 'Charlotte', region: 'North Carolina', country: 'United States', lat: 35.2271, lng: -80.8431 },
+  { city: 'Kansas City', region: 'Missouri', country: 'United States', lat: 39.0997, lng: -94.5786 },
+  { city: 'Omaha', region: 'Nebraska', country: 'United States', lat: 41.2565, lng: -95.9345 },
+  { city: 'Wichita', region: 'Kansas', country: 'United States', lat: 37.6872, lng: -97.3301 },
+  { city: 'Rapid City', region: 'South Dakota', country: 'United States', lat: 44.0805, lng: -103.231 },
+  { city: 'Billings', region: 'Montana', country: 'United States', lat: 45.7833, lng: -108.5007 },
+  { city: 'Bozeman', region: 'Montana', country: 'United States', lat: 45.677, lng: -111.0429 },
+  { city: 'Albuquerque', region: 'New Mexico', country: 'United States', lat: 35.0844, lng: -106.6504 },
+  { city: 'Carlsbad', region: 'New Mexico', country: 'United States', lat: 32.4207, lng: -104.2288 },
+  { city: 'El Paso', region: 'Texas', country: 'United States', lat: 31.7619, lng: -106.485 },
+  { city: 'Big Bend', region: 'Texas', country: 'United States', lat: 29.2498, lng: -103.2502 },
   { city: 'Honolulu', region: 'Hawaii', country: 'United States', lat: 21.3069, lng: -157.8583 },
   { city: 'Maui', region: 'Hawaii', country: 'United States', lat: 20.7984, lng: -156.3319 },
   { city: 'Kauai', region: 'Hawaii', country: 'United States', lat: 22.0964, lng: -159.5261 },
   { city: 'Anchorage', region: 'Alaska', country: 'United States', lat: 61.2181, lng: -149.9003 },
+  { city: 'Fairbanks', region: 'Alaska', country: 'United States', lat: 64.8378, lng: -147.7164 },
+  { city: 'Kotzebue', region: 'Alaska', country: 'United States', lat: 66.8983, lng: -162.5967 },
+  { city: 'Juneau', region: 'Alaska', country: 'United States', lat: 58.3019, lng: -134.4197 },
+  { city: 'Skagway', region: 'Alaska', country: 'United States', lat: 59.4583, lng: -135.3139 },
+  { city: 'Ketchikan', region: 'Alaska', country: 'United States', lat: 55.3422, lng: -131.6461 },
+  { city: 'San Juan', region: 'Puerto Rico', country: 'United States', lat: 18.4655, lng: -66.1057 },
+  { city: 'St. Thomas', region: 'U.S. Virgin Islands', country: 'United States', lat: 18.3381, lng: -64.8941 },
+  { city: 'St. John', region: 'U.S. Virgin Islands', country: 'United States', lat: 18.3368, lng: -64.7281 },
+  { city: 'Pago Pago', region: 'American Samoa', country: 'United States', lat: -14.2756, lng: -170.702 },
+  { city: 'Apia', region: 'Upolu', country: 'Samoa', lat: -13.8333, lng: -171.7667 },
+  // Bahamas & Caribbean
+  { city: 'Nassau', region: 'New Providence', country: 'The Bahamas', lat: 25.0443, lng: -77.3504 },
+  { city: 'Freeport', region: 'Grand Bahama', country: 'The Bahamas', lat: 26.5285, lng: -78.6966 },
+  { city: 'Exuma', region: 'Exuma', country: 'The Bahamas', lat: 23.5162, lng: -75.7866 },
+  { city: 'Havana', region: 'La Habana', country: 'Cuba', lat: 23.1136, lng: -82.3666 },
+  { city: 'Kingston', region: 'Surrey', country: 'Jamaica', lat: 17.9714, lng: -76.7936 },
+  { city: 'Montego Bay', region: 'Cornwall', country: 'Jamaica', lat: 18.4762, lng: -77.8939 },
+  { city: 'Santo Domingo', region: 'Distrito Nacional', country: 'Dominican Republic', lat: 18.4861, lng: -69.9312 },
+  { city: 'Punta Cana', region: 'La Altagracia', country: 'Dominican Republic', lat: 18.5601, lng: -68.3725 },
+  { city: 'Port-au-Prince', region: 'Ouest', country: 'Haiti', lat: 18.5944, lng: -72.3074 },
+  { city: 'Grand Cayman', region: 'Cayman Islands', country: 'Cayman Islands', lat: 19.2869, lng: -81.3674 },
+  { city: 'Providenciales', region: 'Turks and Caicos', country: 'Turks and Caicos', lat: 21.7738, lng: -72.2659 },
+  { city: 'Philipsburg', region: 'Sint Maarten', country: 'Sint Maarten', lat: 18.0296, lng: -63.0458 },
+  { city: 'St. John’s', region: 'Antigua', country: 'Antigua and Barbuda', lat: 17.1175, lng: -61.8456 },
+  { city: 'Castries', region: 'Saint Lucia', country: 'Saint Lucia', lat: 14.0101, lng: -60.9875 },
+  { city: 'Bridgetown', region: 'Saint Michael', country: 'Barbados', lat: 13.0969, lng: -59.6145 },
+  { city: 'St. George’s', region: 'Saint George', country: 'Grenada', lat: 12.0561, lng: -61.7488 },
+  { city: 'Port of Spain', region: 'Trinidad', country: 'Trinidad and Tobago', lat: 10.6596, lng: -61.5089 },
+  { city: 'Oranjestad', region: 'Aruba', country: 'Aruba', lat: 12.5092, lng: -70.0086 },
+  { city: 'Willemstad', region: 'Curaçao', country: 'Curaçao', lat: 12.1696, lng: -68.99 },
+  { city: 'Hamilton', region: 'Bermuda', country: 'Bermuda', lat: 32.2949, lng: -64.7814 },
   { city: 'Vancouver', region: 'British Columbia', country: 'Canada', lat: 49.2827, lng: -123.1207 },
   { city: 'Victoria', region: 'British Columbia', country: 'Canada', lat: 48.4284, lng: -123.3656 },
   { city: 'Whistler', region: 'British Columbia', country: 'Canada', lat: 50.1163, lng: -122.9574 },
@@ -82,6 +126,7 @@ export const WORLD_CITIES: WorldCityRef[] = [
   { city: 'Kelowna', region: 'British Columbia', country: 'Canada', lat: 49.888, lng: -119.496 },
   { city: 'Banff', region: 'Alberta', country: 'Canada', lat: 51.1784, lng: -115.5708 },
   { city: 'Calgary', region: 'Alberta', country: 'Canada', lat: 51.0447, lng: -114.0719 },
+  { city: 'Thunder Bay', region: 'Ontario', country: 'Canada', lat: 48.3809, lng: -89.2477 },
   { city: 'Toronto', region: 'Ontario', country: 'Canada', lat: 43.6532, lng: -79.3832 },
   { city: 'Montreal', region: 'Quebec', country: 'Canada', lat: 45.5017, lng: -73.5673 },
   { city: 'Quebec City', region: 'Quebec', country: 'Canada', lat: 46.8139, lng: -71.208 },
@@ -281,8 +326,8 @@ export function resolveNearestCity(lat: number, lng: number): {
   const ew = lng >= 0 ? 'E' : 'W';
   return {
     city: `${Math.abs(lat).toFixed(2)}°${ns}, ${Math.abs(lng).toFixed(2)}°${ew}`,
-    region: 'International',
-    country: 'Global',
+    region: '',
+    country: '',
     distanceKm: bestDist,
   };
 }
