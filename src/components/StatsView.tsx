@@ -14,7 +14,13 @@ import {
   TravelRoute,
 } from '../types/travel';
 import { haversineKm, resolveNearestCity } from '../data/worldCities';
-import { formatDistance, formatShortDate, kmToMiles } from '../utils/formatters';
+import {
+  formatDistance,
+  formatDuration,
+  formatShortDate,
+  getPlaceDurationMinutes,
+  kmToMiles,
+} from '../utils/formatters';
 import { TravelCalendar } from './TravelCalendar';
 
 interface StatsViewProps {
@@ -756,6 +762,7 @@ export function StatsView({
                   <tr className="border-b border-slate-100 text-xs font-medium text-slate-500">
                     <th className="py-3 px-6">Place</th>
                     <th className="py-3 px-4">Location</th>
+                    <th className="py-3 px-4 text-right">Time Spent</th>
                     <th className="py-3 px-4 text-right">Visits</th>
                     <th className="py-3 px-6 text-right">Action</th>
                   </tr>
@@ -770,6 +777,9 @@ export function StatsView({
                         {[place.city, place.country]
                           .filter((v) => v && v !== 'Global')
                           .join(', ')}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
+                        {formatDuration(getPlaceDurationMinutes(place)) || '—'}
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono text-xs text-slate-700 tabular-nums">
                         {place.visitCount}

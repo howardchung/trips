@@ -53,6 +53,54 @@ export function kmToMiles(km: number): number {
 }
 
 /**
+ * Returns the summed dwell time in minutes for a stop. Falls back to
+ * `endTime - startTime` for legacy cached single-visit records without `durationMinutes`.
+ */
+export function getPlaceDurationMinutes(place: {
+  durationMinutes?: number;
+  startTime: string;
+  endTime: string;
+  visitCount: number;
+}): number | null {
+  if (typeof place.durationMinutes === 'number' && Number.isFinite(place.durationMinutes)) {
+    return place.durationMinutes > 0 ? place.durationMinutes : null;
+  }
+  if (place.visitCount <= 1 && place.startTime && place.endTime) {
+    const startMs = new Date(place.startTime).getTime();
+    const endMs = new Date(place.endTime).getTime();
+    if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs) {
+      return (endMs - startMs) / 60_000;
+    }
+  }
+  return null;
+}
+
+/**
+ * Formats a duration in minutes into a compact human-readable label
+ * (e.g., "< 1m", "42m", "2h 15m", "3d 4h").
+ */
+export function formatDuration(minutes?: number | null): string {
+  if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes <= 0) {
+    return '';
+  }
+  if (minutes < 1) {
+    return '< 1m';
+  }
+  const totalMinutes = Math.round(minutes);
+  if (totalMinutes < 60) {
+    return `${totalMinutes}m`;
+  }
+  const totalHours = Math.floor(totalMinutes / 60);
+  const remMinutes = totalMinutes % 60;
+  if (totalHours < 24) {
+    return remMinutes > 0 ? `${totalHours}h ${remMinutes}m` : `${totalHours}h`;
+  }
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+}
+
+/**
  * Returns true when a label looks like raw geographic coordinates
  * (e.g. "24.51°N, 152.14°W" or "47.61, -122.33").
  */

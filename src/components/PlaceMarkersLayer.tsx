@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { AdvancedMarker, useMap } from '@vis.gl/react-google-maps';
 import { PlaceVisit } from '../types/travel';
+import { formatDuration, getPlaceDurationMinutes } from '../utils/formatters';
 import {
   ClusterMarkerItem,
   SingleMarkerItem,
@@ -37,10 +38,15 @@ const SinglePlacePin = memo(function SinglePlacePin({
     onSelect(item.place.id);
   }, [onSelect, item.place.id]);
 
+  const durationLabel = formatDuration(getPlaceDurationMinutes(item.place));
+  const pinLabel = durationLabel
+    ? `${item.place.name} · ${item.place.city} · ${durationLabel}`
+    : `${item.place.name} · ${item.place.city}`;
+
   return (
     <AdvancedMarker
       position={position}
-      title={`${item.place.name} · ${item.place.city}`}
+      title={pinLabel}
       zIndex={isSelected ? 1000 : 50}
       onClick={handleClick}
     >
@@ -51,7 +57,7 @@ const SinglePlacePin = memo(function SinglePlacePin({
             isSelected ? 'block' : 'hidden md:group-hover:block'
           }`}
         >
-          {item.place.name} · {item.place.city}
+          {pinLabel}
         </div>
 
         <div

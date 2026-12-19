@@ -32,6 +32,7 @@ export interface PlaceVisit {
   lng: number;
   startTime: string; // ISO string
   endTime: string; // ISO string
+  durationMinutes?: number; // Summed dwell time across visits at this stop
   category: PlaceCategory;
   semanticType?: string;
   notes?: string;

@@ -111,7 +111,16 @@ interface RawTripMemory {
   distanceFromOriginKm?: number;
 }
 
-export const PARSER_VERSION = 9;
+export const PARSER_VERSION = 10;
+
+function computeDurationMinutes(startTime: string, endTime: string): number {
+  const startMs = new Date(startTime).getTime();
+  const endMs = new Date(endTime).getTime();
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+    return 0;
+  }
+  return (endMs - startMs) / 60_000;
+}
 
 export interface ParseProgress {
   stage: string;
@@ -815,23 +824,38 @@ function buildTripsFromParsedData(
     (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
   );
 
-  // Deduplicate rapid micro-visits within ~150m in the same day/trip bucket, while preserving visitCount
+  // Deduplicate rapid micro-visits within ~150m in the same day/trip bucket, while preserving visitCount and true dwell duration
   const normalizedVisits: (RawVisit & {
     city: string;
     region: string;
     country: string;
     visitCount: number;
+    durationMinutes: number;
   })[] = [];
 
   for (const v of sortedVisits) {
     // Skip home/work semantic noise if we have plenty of visits, or keep as home base info
     const loc = resolveNearestCity(v.lat, v.lng);
+    const vStartMs = new Date(v.startTime).getTime();
+    const vEndMs = new Date(v.endTime).getTime();
+    const visitDurMin = computeDurationMinutes(v.startTime, v.endTime);
     const prev = normalizedVisits[normalizedVisits.length - 1];
     if (
       prev &&
       haversineKm(prev.lat, prev.lng, v.lat, v.lng) < 0.2 &&
-      Math.abs(new Date(v.startTime).getTime() - new Date(prev.endTime).getTime()) < 1000 * 60 * 60 * 12
+      Math.abs(vStartMs - new Date(prev.endTime).getTime()) < 1000 * 60 * 60 * 12
     ) {
+      const prevEndMs = new Date(prev.endTime).getTime();
+      if (!Number.isNaN(vStartMs) && !Number.isNaN(vEndMs) && !Number.isNaN(prevEndMs)) {
+        if (vStartMs < prevEndMs) {
+          // Avoid double-counting overlapping intervals
+          prev.durationMinutes += Math.max(0, (vEndMs - prevEndMs) / 60_000);
+        } else {
+          prev.durationMinutes += visitDurMin;
+        }
+      } else {
+        prev.durationMinutes += visitDurMin;
+      }
       prev.endTime = v.endTime > prev.endTime ? v.endTime : prev.endTime;
       prev.visitCount += 1;
       if (!prev.name && v.name) prev.name = v.name;
@@ -844,6 +868,7 @@ function buildTripsFromParsedData(
       region: loc.region,
       country: loc.country,
       visitCount: 1,
+      durationMinutes: visitDurMin,
     });
   }
 
@@ -995,6 +1020,9 @@ function buildTripsFromParsedData(
       const existing = allUniquePlaces.find((p) => haversineKm(p.lat, p.lng, v.lat, v.lng) < 0.3);
       if (existing) {
         existing.visitCount += v.visitCount;
+        existing.durationMinutes =
+          Math.round(((existing.durationMinutes || 0) + v.durationMinutes) * 10) / 10;
+        if (v.startTime < existing.startTime) existing.startTime = v.startTime;
         if (v.endTime > existing.endTime) existing.endTime = v.endTime;
         if (existing.name.startsWith('Stop in ') && v.name) existing.name = v.name;
         continue;
@@ -1016,6 +1044,7 @@ function buildTripsFromParsedData(
         lng: v.lng,
         startTime: v.startTime,
         endTime: v.endTime,
+        durationMinutes: Math.round(v.durationMinutes * 10) / 10,
         category: inferCategory(v.name, v.semanticType),
         semanticType: v.semanticType,
         placeId: v.placeId,

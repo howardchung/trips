@@ -35,7 +35,9 @@ import {
   formatCoords,
   formatDateRange,
   formatDistance,
+  formatDuration,
   formatShortDate,
+  getPlaceDurationMinutes,
 } from '../utils/formatters';
 
 const GOOGLE_MAPS_API_KEY = (
@@ -644,6 +646,19 @@ function TravelMapInner({
               </h2>
               <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-1.5">
                 <span>{formatShortDate(selectedPlace.startTime)}</span>
+                {(() => {
+                  const durLabel = formatDuration(getPlaceDurationMinutes(selectedPlace));
+                  if (!durLabel) return null;
+                  return (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums text-slate-700 font-medium">
+                        {durLabel}
+                        {selectedPlace.visitCount > 1 ? ' total' : ''}
+                      </span>
+                    </>
+                  );
+                })()}
                 <span aria-hidden="true">·</span>
                 <span className="font-mono tabular-nums">
                   {selectedPlace.visitCount}{' '}
@@ -772,6 +787,18 @@ function TravelMapInner({
                       <span className="font-mono tabular-nums shrink-0">
                         {formatShortDate(place.startTime)}
                       </span>
+                      {(() => {
+                        const durLabel = formatDuration(getPlaceDurationMinutes(place));
+                        if (!durLabel) return null;
+                        return (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums shrink-0 text-slate-700">
+                              {durLabel}
+                            </span>
+                          </>
+                        );
+                      })()}
                     </div>
                     {place.notes && (
                       <p className="text-xs text-slate-500 mt-1 line-clamp-1">
