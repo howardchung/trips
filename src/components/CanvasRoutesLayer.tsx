@@ -192,6 +192,7 @@ export const CanvasRoutesLayer = memo(function CanvasRoutesLayer({
     if (!map || !mapsLib) return;
 
     let rafId = 0;
+    const originLatLng = new google.maps.LatLng(0, 0);
 
     class RoutesCanvasOverlay extends mapsLib.OverlayView {
       private canvas: HTMLCanvasElement | null = null;
@@ -213,7 +214,13 @@ export const CanvasRoutesLayer = memo(function CanvasRoutesLayer({
       }
 
       draw() {
-        this.scheduleRender();
+        // Render synchronously inside draw() so the canvas stays locked to the
+        // map pane's transform on the exact same frame during zoom/pan.
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        this.renderNow();
       }
 
       scheduleRender() {
@@ -234,22 +241,31 @@ export const CanvasRoutesLayer = memo(function CanvasRoutesLayer({
         const mapDiv = currentMap.getDiv();
         const width = mapDiv.clientWidth;
         const height = mapDiv.clientHeight;
+        if (width <= 0 || height <= 0) return;
+
+        // Use the projection's own world width so scale always matches
+        // fromLatLngToDivPixel, even mid-zoom when map.getZoom() differs.
+        const projectedWorldPx = projection.getWorldWidth();
         const zoom = currentMap.getZoom();
-        if (width <= 0 || height <= 0 || zoom === undefined) return;
+        const worldPx =
+          projectedWorldPx > 0
+            ? projectedWorldPx
+            : zoom !== undefined
+              ? 256 * Math.pow(2, zoom)
+              : 0;
+        if (worldPx <= 0) return;
 
-        const topLeftLatLng = projection.fromContainerPixelToLatLng(
-          new google.maps.Point(0, 0)
-        );
-        if (!topLeftLatLng) return;
+        // Compute the viewport's top-left corner in overlayLayer div pixels
+        // via the map center so it never clamps at the poles or wraps across
+        // the antimeridian at low zoom levels.
+        const refLatLng = currentMap.getCenter() ?? originLatLng;
+        const refDivPx = projection.fromLatLngToDivPixel(refLatLng);
+        const refContainerPx = projection.fromLatLngToContainerPixel(refLatLng);
+        const originDivPx = projection.fromLatLngToDivPixel(originLatLng);
+        if (!refDivPx || !refContainerPx || !originDivPx) return;
 
-        const topLeftDivPx = projection.fromLatLngToDivPixel(topLeftLatLng);
-        const originDivPx = projection.fromLatLngToDivPixel(
-          new google.maps.LatLng(0, 0)
-        );
-        if (!topLeftDivPx || !originDivPx) return;
-
-        const leftPx = Math.round(topLeftDivPx.x);
-        const topPx = Math.round(topLeftDivPx.y);
+        const leftPx = Math.round(refDivPx.x - refContainerPx.x);
+        const topPx = Math.round(refDivPx.y - refContainerPx.y);
         canvas.style.left = `${leftPx}px`;
         canvas.style.top = `${topPx}px`;
 
@@ -270,7 +286,6 @@ export const CanvasRoutesLayer = memo(function CanvasRoutesLayer({
         const activeBuckets = bucketsRef.current;
         if (activeBuckets.length === 0) return;
 
-        const worldPx = 256 * Math.pow(2, zoom);
         const originX = originDivPx.x - leftPx;
         const originY = originDivPx.y - topPx;
 
@@ -362,10 +377,7 @@ export const CanvasRoutesLayer = memo(function CanvasRoutesLayer({
     redrawRef.current = () => overlay.scheduleRender();
 
     const idleListener = google.maps.event.addListener(map, 'idle', () => {
-      overlay.scheduleRender();
-    });
-    const zoomListener = google.maps.event.addListener(map, 'zoom_changed', () => {
-      overlay.scheduleRender();
+      overlay.draw();
     });
     const handleResize = () => overlay.scheduleRender();
     window.addEventListener('resize', handleResize);
@@ -373,7 +385,6 @@ export const CanvasRoutesLayer = memo(function CanvasRoutesLayer({
     return () => {
       redrawRef.current = null;
       google.maps.event.removeListener(idleListener);
-      google.maps.event.removeListener(zoomListener);
       window.removeEventListener('resize', handleResize);
       overlay.setMap(null);
     };
