@@ -6,7 +6,7 @@ export interface WorldCityRef {
   lng: number;
 }
 
-export const GEO_VERSION = 7;
+export const GEO_VERSION = 8;
 
 /**
  * Built-in gazetteer of major global cities, hubs, and travel regions so
@@ -284,12 +284,57 @@ export function getPNWBorderCountry(
   return lat >= 49.0 ? 'Canada' : 'United States';
 }
 
+/**
+ * Approximate territorial perimeter of Vatican City (enclave inside Rome),
+ * listed as [lat, lng] vertices in clockwise order. Checked before nearest-city
+ * lookup so stops inside Vatican City resolve to Vatican City without pulling
+ * nearby Rome neighborhoods (Prati, Borgo, Fiumicino, etc.) away from Italy.
+ */
+const VATICAN_CITY_POLYGON: [number, number][] = [
+  [41.9002, 12.447],
+  [41.9035, 12.4457],
+  [41.9068, 12.4475],
+  [41.9074, 12.4538],
+  [41.9066, 12.4573],
+  [41.9035, 12.4576],
+  [41.9022, 12.4584],
+  [41.9009, 12.4575],
+  [41.9002, 12.4525],
+];
+
+export function isInsideVaticanCity(lat: number, lng: number): boolean {
+  // Fast bounding-box reject
+  if (lat < 41.9002 || lat > 41.9074 || lng < 12.4457 || lng > 12.4584) {
+    return false;
+  }
+
+  let inside = false;
+  for (let i = 0, j = VATICAN_CITY_POLYGON.length - 1; i < VATICAN_CITY_POLYGON.length; j = i++) {
+    const [latI, lngI] = VATICAN_CITY_POLYGON[i];
+    const [latJ, lngJ] = VATICAN_CITY_POLYGON[j];
+    const intersects =
+      lngI > lng !== lngJ > lng &&
+      lat < ((latJ - latI) * (lng - lngI)) / (lngJ - lngI) + latI;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
 export function resolveNearestCity(lat: number, lng: number): {
   city: string;
   region: string;
   country: string;
   distanceKm: number;
 } {
+  if (isInsideVaticanCity(lat, lng)) {
+    return {
+      city: 'Vatican City',
+      region: 'Vatican City',
+      country: 'Vatican City',
+      distanceKm: haversineKm(lat, lng, 41.9029, 12.4534),
+    };
+  }
+
   const forcedCountry = getPNWBorderCountry(lat, lng);
 
   let best = WORLD_CITIES[0];
