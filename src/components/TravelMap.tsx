@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   APILoadingStatus,
   APIProvider,
-  AdvancedMarker,
   Map as GoogleMap,
   MapMouseEvent,
   useApiLoadingStatus,
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
+import { CanvasRoutesLayer } from './CanvasRoutesLayer';
+import { PlaceMarkersLayer } from './PlaceMarkersLayer';
 import {
   AlertCircle,
   ChevronLeft,
@@ -28,7 +29,6 @@ import {
   MapStyleId,
   PlaceCategory,
   PlaceVisit,
-  TravelRoute,
   Trip,
 } from '../types/travel';
 import {
@@ -80,79 +80,6 @@ interface TravelMapProps {
 }
 
 /**
- * Renders route polylines imperatively via Google Maps JS API (storing instances
- * in a ref so cleanup is deterministic and zero state loops occur).
- */
-function RoutePolylinesLayer({
-  routes,
-  tripColorById,
-}: {
-  routes: TravelRoute[];
-  tripColorById: Record<string, string>;
-}) {
-  const map = useMap();
-  const mapsLib = useMapsLibrary('maps');
-  const polylinesRef = useRef<google.maps.Polyline[]>([]);
-
-  const routesSignature = useMemo(
-    () => routes.map((r) => `${r.id}:${r.mode}:${r.path.length}`).join('|'),
-    [routes]
-  );
-
-  useEffect(() => {
-    // Clear previous overlays
-    polylinesRef.current.forEach((p) => p.setMap(null));
-    polylinesRef.current = [];
-
-    if (!map || !mapsLib || routes.length === 0) return;
-
-    const created: google.maps.Polyline[] = [];
-
-    for (const route of routes) {
-      if (route.path.length < 2) continue;
-      const color = tripColorById[route.tripId] || '#1D4ED8';
-      const isFlight = route.mode === 'flight';
-      const path = route.path.map(([lat, lng]) => ({ lat, lng }));
-
-      const polyline = new mapsLib.Polyline({
-        map,
-        path,
-        geodesic: isFlight,
-        strokeColor: color,
-        strokeOpacity: isFlight ? 0 : 0.82,
-        strokeWeight: isFlight ? 2 : 3,
-        icons: isFlight
-          ? [
-              {
-                icon: {
-                  path: 'M 0,-1 0,1',
-                  strokeOpacity: 0.72,
-                  strokeColor: color,
-                  scale: 2.5,
-                },
-                offset: '0',
-                repeat: '12px',
-              },
-            ]
-          : undefined,
-      });
-
-      created.push(polyline);
-    }
-
-    polylinesRef.current = created;
-
-    return () => {
-      created.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, mapsLib, routesSignature]);
-
-  return null;
-}
-
-/**
  * Synchronizes Google Maps camera bounds, focus transitions, and cursor state.
  */
 function MapCameraController({
@@ -172,11 +99,6 @@ function MapCameraController({
 }) {
   const map = useMap();
   const coreLib = useMapsLibrary('core');
-
-  const placesKey = useMemo(
-    () => places.map((p) => p.id).join(','),
-    [places]
-  );
 
   // Focus selected place smoothly
   useEffect(() => {
@@ -216,7 +138,7 @@ function MapCameraController({
       google.maps.event.removeListener(listener);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, coreLib, selectedTripId, fitTrigger, datasetStamp, placesKey, Boolean(selectedPlace)]);
+  }, [map, coreLib, selectedTripId, fitTrigger, datasetStamp, places, Boolean(selectedPlace)]);
 
   // Cursor hint when dropping a custom pin
   useEffect(() => {
@@ -359,10 +281,23 @@ function TravelMapInner({
   const [editCategory, setEditCategory] = useState<PlaceCategory>('landmark');
   const [isPinDropMode, setIsPinDropMode] = useState(false);
   const [fitTrigger, setFitTrigger] = useState(0);
-  const [hoveredPlaceId, setHoveredPlaceId] = useState<string | null>(null);
 
   const activeStyleConfig =
     MAP_STYLE_OPTIONS.find((s) => s.id === mapStyle) || MAP_STYLE_OPTIONS[0];
+
+  const placesByTripId = useMemo(() => {
+    const map = new Map<string, PlaceVisit[]>();
+    for (let i = 0; i < dataset.places.length; i++) {
+      const p = dataset.places[i];
+      let arr = map.get(p.tripId);
+      if (!arr) {
+        arr = [];
+        map.set(p.tripId, arr);
+      }
+      arr.push(p);
+    }
+    return map;
+  }, [dataset.places]);
 
   const years = useMemo(() => {
     const set = new Set<string>();
@@ -381,7 +316,7 @@ function TravelMapInner({
         if (y !== selectedYear) return false;
       }
       if (!q) return true;
-      const tripPlaces = dataset.places.filter((p) => p.tripId === t.id);
+      const tripPlaces = placesByTripId.get(t.id) || [];
       return (
         t.title.toLowerCase().includes(q) ||
         t.country.toLowerCase().includes(q) ||
@@ -392,7 +327,7 @@ function TravelMapInner({
         )
       );
     });
-  }, [dataset.trips, dataset.places, selectedYear, searchQuery]);
+  }, [dataset.trips, placesByTripId, selectedYear, searchQuery]);
 
   const visibleTripIds = useMemo(
     () => new Set(visibleTrips.map((t) => t.id)),
@@ -401,10 +336,18 @@ function TravelMapInner({
 
   const activePlaces = useMemo(() => {
     if (selectedTripId) {
-      return dataset.places.filter((p) => p.tripId === selectedTripId);
+      return placesByTripId.get(selectedTripId) || [];
     }
     return dataset.places.filter((p) => visibleTripIds.has(p.tripId));
-  }, [dataset.places, selectedTripId, visibleTripIds]);
+  }, [dataset.places, placesByTripId, selectedTripId, visibleTripIds]);
+
+  const handleMarkerSelectPlace = useCallback(
+    (placeId: string) => {
+      onSelectPlace(placeId);
+      setSidebarOpen(true);
+    },
+    [onSelectPlace]
+  );
 
   const activeRoutes = useMemo(() => {
     if (!showRoutes) return [];
@@ -858,7 +801,7 @@ function TravelMapInner({
                 </div>
               ) : (
                 visibleTrips.map((trip) => {
-                  const tripPlaces = dataset.places.filter((p) => p.tripId === trip.id);
+                  const tripPlaces = placesByTripId.get(trip.id) || [];
 
                   return (
                     <button
@@ -949,57 +892,18 @@ function TravelMapInner({
                 datasetStamp={dataset.source.importedAt}
               />
 
-              <RoutePolylinesLayer
+              <CanvasRoutesLayer
                 routes={activeRoutes}
                 tripColorById={tripColorById}
               />
 
-              {activePlaces.map((place, idx) => {
-                const color = tripColorById[place.tripId] || '#1D4ED8';
-                const isSelected = place.id === selectedPlaceId;
-                const isHovered = place.id === hoveredPlaceId;
-
-                return (
-                  <AdvancedMarker
-                    key={place.id}
-                    position={{ lat: place.lat, lng: place.lng }}
-                    title={`${place.name} · ${place.city}`}
-                    zIndex={isSelected ? 1000 : isHovered ? 800 : 50}
-                    onClick={() => {
-                      onSelectPlace(place.id);
-                      setSidebarOpen(true);
-                    }}
-                  >
-                    <div
-                      className="relative flex flex-col items-center cursor-pointer"
-                      onMouseEnter={() => setHoveredPlaceId(place.id)}
-                      onMouseLeave={() =>
-                        setHoveredPlaceId((cur) => (cur === place.id ? null : cur))
-                      }
-                    >
-                      {/* Clean Hover Label */}
-                      {(isHovered || isSelected) && (
-                        <div className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-950 text-white text-[11px] font-medium px-2.5 py-1 rounded-md shadow-lg whitespace-nowrap border border-white/10">
-                          {place.name} · {place.city}
-                        </div>
-                      )}
-
-                      <div
-                        className={`atlas-marker-pin rounded-full flex items-center justify-center font-mono text-[11px] font-semibold text-white ${
-                          isSelected ? 'is-selected w-8 h-8' : 'w-6.5 h-6.5'
-                        }`}
-                        style={{
-                          backgroundColor: isSelected ? '#0F172A' : color,
-                          border: '2.5px solid #FFFFFF',
-                          boxShadow: '0 4px 12px rgba(15, 23, 42, 0.3)',
-                        }}
-                      >
-                        {idx + 1}
-                      </div>
-                    </div>
-                  </AdvancedMarker>
-                );
-              })}
+              <PlaceMarkersLayer
+                places={activePlaces}
+                selectedPlaceId={selectedPlaceId}
+                selectedTripId={selectedTripId}
+                tripColorById={tripColorById}
+                onSelectPlace={handleMarkerSelectPlace}
+              />
             </GoogleMap>
           </MapStatusGuard>
         )}
@@ -1009,7 +913,7 @@ function TravelMapInner({
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
-            className="h-9 px-3 bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-lg shadow-sm text-xs font-medium text-slate-800 hover:bg-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="h-9 px-3 bg-white/95 md:backdrop-blur-sm border border-slate-200/90 rounded-lg shadow-sm text-xs font-medium text-slate-800 hover:bg-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
             <MapPin className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
             <span>{sidebarOpen ? 'Hide Index' : 'Show Index'}</span>
@@ -1021,7 +925,7 @@ function TravelMapInner({
               onSelectPlace(null);
               setFitTrigger((n) => n + 1);
             }}
-            className="h-9 px-3 bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-lg shadow-sm text-xs font-medium text-slate-800 hover:bg-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="h-9 px-3 bg-white/95 md:backdrop-blur-sm border border-slate-200/90 rounded-lg shadow-sm text-xs font-medium text-slate-800 hover:bg-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             title="Fit all visible markers"
           >
             <Maximize2 className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
@@ -1031,7 +935,7 @@ function TravelMapInner({
           <button
             type="button"
             onClick={() => setShowRoutes((v) => !v)}
-            className={`h-9 px-3 backdrop-blur-sm border rounded-lg shadow-sm text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`h-9 px-3 md:backdrop-blur-sm border rounded-lg shadow-sm text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
               showRoutes
                 ? 'bg-slate-900 border-slate-900 text-white'
                 : 'bg-white/95 border-slate-200/90 text-slate-800 hover:bg-white'
@@ -1044,7 +948,7 @@ function TravelMapInner({
           <button
             type="button"
             onClick={() => setIsPinDropMode((v) => !v)}
-            className={`h-9 px-3 backdrop-blur-sm border rounded-lg shadow-sm text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`h-9 px-3 md:backdrop-blur-sm border rounded-lg shadow-sm text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
               isPinDropMode
                 ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
                 : 'bg-white/95 border-slate-200/90 text-slate-800 hover:bg-white'

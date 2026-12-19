@@ -24,12 +24,13 @@
 }
 
 .atlas-marker-pin {
-  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.atlas-marker-pin:hover {
-  transform: scale(1.12) translateY(-2px);
+@media (hover: hover) {
+  .atlas-marker-pin:hover {
+    transform: scale(1.12) translateY(-2px);
+  }
 }
 
 .atlas-marker-pin.is-selected {
