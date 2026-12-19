@@ -350,7 +350,9 @@ function TravelMapInner({
   const [showRoutes, setShowRoutes] = useState(true);
   const [selectedYear, setSelectedYear] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => (typeof window !== 'undefined' ? window.innerWidth >= 768 : true)
+  );
   const [isEditingPlace, setIsEditingPlace] = useState(false);
   const [editName, setEditName] = useState('');
   const [editNotes, setEditNotes] = useState('');
@@ -482,10 +484,27 @@ function TravelMapInner({
     <div className="relative flex-1 flex min-h-0 overflow-hidden bg-[#F8F9FA]">
       {/* Left Editorial Drawer */}
       <aside
-        className={`bg-white border-r border-slate-200 flex flex-col shrink-0 transition-all duration-200 z-20 ${
-          sidebarOpen ? 'w-full sm:w-[390px] lg:w-[420px]' : 'w-0 overflow-hidden border-r-0'
+        className={`bg-white border-r border-slate-200 flex-col shrink-0 transition-all duration-200 z-20 ${
+          sidebarOpen
+            ? 'flex absolute inset-0 w-full md:static md:inset-auto md:w-[390px] lg:w-[420px]'
+            : 'hidden md:flex md:w-0 md:overflow-hidden md:border-r-0'
         }`}
       >
+        {/* Mobile Drawer Header Bar */}
+        <div className="flex md:hidden items-center justify-between px-4 py-2.5 border-b border-slate-200/80 bg-slate-50/80 shrink-0">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            {selectedPlace ? 'Place Details' : selectedTrip ? 'Trip Details' : 'Trips Index'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md shadow-xs hover:bg-slate-50"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>View Map</span>
+          </button>
+        </div>
+
         {/* Drawer Header */}
         <div className="px-6 pt-5 pb-4 border-b border-slate-200/80 shrink-0">
           {selectedPlace ? (
@@ -986,7 +1005,7 @@ function TravelMapInner({
         )}
 
         {/* Floating Map Controls (Top Left) */}
-        <div className="absolute top-4 left-4 z-10 flex items-center gap-2 flex-wrap">
+        <div className="absolute top-3 left-3 right-3 md:top-4 md:left-4 md:right-auto z-10 flex items-center gap-2 flex-wrap">
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}

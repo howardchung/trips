@@ -250,7 +250,7 @@ export default function App() {
   );
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#F8F9FA] text-slate-950">
+    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#F8F9FA] text-slate-950">
       {quotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm shrink-0">
           <span>
