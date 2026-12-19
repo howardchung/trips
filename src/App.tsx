@@ -292,6 +292,8 @@ export default function App() {
         <StatsView
           dataset={displayDataset}
           allRoutes={dataset.routes}
+          allDailyLog={dataset.dailyLog}
+          homeLocation={dataset.homeLocation}
           onJumpToPlace={handleJumpToPlaceOnMap}
           onFocusTripOnMap={handleFocusTripOnMap}
         />

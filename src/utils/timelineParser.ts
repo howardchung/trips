@@ -1,5 +1,7 @@
 import {
   AtlasDataset,
+  DailyTravelEntry,
+  HomeLocation,
   PlaceCategory,
   PlaceVisit,
   TransportMode,
@@ -81,6 +83,8 @@ interface RawVisit {
   lng: number;
   startTime: string;
   endTime: string;
+  localStartDate?: string;
+  localEndDate?: string;
   name?: string;
   address?: string;
   semanticType?: string;
@@ -94,6 +98,8 @@ interface RawActivity {
   endLng: number;
   startTime: string;
   endTime: string;
+  localStartDate?: string;
+  localEndDate?: string;
   mode: TransportMode;
   distanceKm: number;
   path: [number, number][];
@@ -105,7 +111,7 @@ interface RawTripMemory {
   distanceFromOriginKm?: number;
 }
 
-export const PARSER_VERSION = 8;
+export const PARSER_VERSION = 9;
 
 export interface ParseProgress {
   stage: string;
@@ -183,6 +189,18 @@ function normalizeIsoTime(input: unknown): string | null {
     return Number.isNaN(d.getTime()) ? null : d.toISOString();
   }
   return null;
+}
+
+/**
+ * Extracts the local YYYY-MM-DD calendar date from a raw timestamp string
+ * (preserving its embedded timezone offset instead of shifting to UTC).
+ */
+function extractLocalDate(input: unknown, fallbackIso: string): string {
+  if (typeof input === 'string') {
+    const m = /^(\d{4}-\d{2}-\d{2})/.exec(input.trim());
+    if (m) return m[1];
+  }
+  return fallbackIso.slice(0, 10);
 }
 
 function sanitizeActivityDistanceKm(
@@ -355,11 +373,35 @@ function extractFromJsonObject(
   visits: RawVisit[],
   activities: RawActivity[],
   tripMemories: RawTripMemory[],
-  formatsFound: Set<string>
+  formatsFound: Set<string>,
+  explicitHomeRef?: { coord: [number, number] | null }
 ): number {
   if (!data || typeof data !== 'object') return 0;
   const root = data as Record<string, unknown>;
   let rawCount = 0;
+
+  // Capture explicit HOME location from userLocationProfile if available
+  if (
+    explicitHomeRef &&
+    !explicitHomeRef.coord &&
+    root.userLocationProfile &&
+    typeof root.userLocationProfile === 'object'
+  ) {
+    const profile = root.userLocationProfile as Record<string, unknown>;
+    if (Array.isArray(profile.frequentPlaces)) {
+      for (const fp of profile.frequentPlaces) {
+        if (!fp || typeof fp !== 'object') continue;
+        const fpo = fp as Record<string, unknown>;
+        if (typeof fpo.label === 'string' && fpo.label.toUpperCase() === 'HOME') {
+          const coord = parseLatLng(fpo.placeLocation) || parseLatLng(fpo);
+          if (coord) {
+            explicitHomeRef.coord = coord;
+            break;
+          }
+        }
+      }
+    }
+  }
 
   // Format 1: Modern On-Device Android/iOS Timeline.json (`semanticSegments`)
   if (Array.isArray(root.semanticSegments)) {
@@ -374,6 +416,8 @@ function extractFromJsonObject(
       const s = seg as Record<string, unknown>;
       const startTime = normalizeIsoTime(s.startTime) || new Date().toISOString();
       const endTime = normalizeIsoTime(s.endTime) || startTime;
+      const localStartDate = extractLocalDate(s.startTime, startTime);
+      const localEndDate = extractLocalDate(s.endTime, endTime);
 
       // Trip memory
       if (s.timelineMemory && typeof s.timelineMemory === 'object') {
@@ -417,6 +461,8 @@ function extractFromJsonObject(
               lng: coord[1],
               startTime,
               endTime,
+              localStartDate,
+              localEndDate,
               name: typeof top.name === 'string' ? top.name : undefined,
               address: typeof top.address === 'string' ? top.address : undefined,
               semanticType: typeof top.semanticType === 'string' ? top.semanticType : undefined,
@@ -478,6 +524,8 @@ function extractFromJsonObject(
               endLng: endCoord[1],
               startTime,
               endTime,
+              localStartDate,
+              localEndDate,
               mode,
               distanceKm: distKm,
               path: [startCoord, endCoord],
@@ -759,7 +807,8 @@ function buildTripsFromParsedData(
   rawActivities: RawActivity[],
   tripMemories: RawTripMemory[],
   formatLabel: string,
-  rawSegmentCount: number
+  rawSegmentCount: number,
+  explicitHomeCoord: [number, number] | null = null
 ): AtlasDataset {
   // Sort chronologically
   const sortedVisits = [...rawVisits].sort(
@@ -1078,6 +1127,35 @@ function buildTripsFromParsedData(
     places.push(...tripPlaces);
   });
 
+  // Resolve primary home location (prefer explicit HOME from userLocationProfile, then most frequent city)
+  let homeCoord: [number, number] | null = explicitHomeCoord;
+  if (!homeCoord && homeCenter) {
+    homeCoord = [homeCenter.lat, homeCenter.lng];
+  }
+  if (!homeCoord && cityFreq.size > 0) {
+    let bestCount = -1;
+    for (const info of cityFreq.values()) {
+      if (info.count > bestCount) {
+        bestCount = info.count;
+        homeCoord = [info.lat, info.lng];
+      }
+    }
+  }
+
+  let homeLocation: HomeLocation | undefined;
+  let dailyLog: DailyTravelEntry[] | undefined;
+
+  if (homeCoord) {
+    const resolvedHomeCity = resolveNearestCity(homeCoord[0], homeCoord[1]);
+    homeLocation = {
+      lat: homeCoord[0],
+      lng: homeCoord[1],
+      city: resolvedHomeCity.city,
+      country: resolvedHomeCity.country,
+    };
+    dailyLog = buildDailyTravelLog(homeLocation, rawVisits, rawActivities, trips);
+  }
+
   return {
     source: {
       fileName,
@@ -1089,7 +1167,108 @@ function buildTripsFromParsedData(
     trips,
     places,
     routes,
+    homeLocation,
+    dailyLog,
   };
+}
+
+function parseYmdUtcMs(ymd: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return null;
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function formatUtcMsYmd(ms: number): string {
+  const d = new Date(ms);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function buildDailyTravelLog(
+  home: HomeLocation,
+  rawVisits: RawVisit[],
+  rawActivities: RawActivity[],
+  trips: Trip[]
+): DailyTravelEntry[] {
+  const DAY_MS = 86_400_000;
+  const MAX_VISIT_SPAN_DAYS = 30;
+  const byDay = new Map<string, { distKm: number; lat: number; lng: number }>();
+
+  const recordPoint = (day: string, lat: number, lng: number) => {
+    if (!day || day.length !== 10) return;
+    const distKm = haversineKm(home.lat, home.lng, lat, lng);
+    const existing = byDay.get(day);
+    if (!existing || distKm > existing.distKm) {
+      byDay.set(day, { distKm, lat, lng });
+    }
+  };
+
+  for (const v of rawVisits) {
+    const startDay = v.localStartDate || v.startTime.slice(0, 10);
+    const endDay = v.localEndDate || v.endTime.slice(0, 10);
+    const startMs = parseYmdUtcMs(startDay);
+    const endMs = parseYmdUtcMs(endDay);
+    if (startMs === null) continue;
+
+    if (endMs !== null && endMs >= startMs && (endMs - startMs) / DAY_MS <= MAX_VISIT_SPAN_DAYS) {
+      for (let ms = startMs; ms <= endMs; ms += DAY_MS) {
+        recordPoint(formatUtcMsYmd(ms), v.lat, v.lng);
+      }
+    } else {
+      recordPoint(startDay, v.lat, v.lng);
+    }
+  }
+
+  for (const a of rawActivities) {
+    const startDay = a.localStartDate || a.startTime.slice(0, 10);
+    const endDay = a.localEndDate || a.endTime.slice(0, 10);
+    recordPoint(startDay, a.startLat, a.startLng);
+    recordPoint(endDay, a.endLat, a.endLng);
+  }
+
+  // Precompute non-home trip date spans to link calendar days to trips on the map
+  const nonHomeTrips = trips
+    .filter((t) => !/home\s+archive$/i.test(t.title.trim()))
+    .map((t) => {
+      const startDay = t.startDate.slice(0, 10);
+      const endDay = t.endDate.slice(0, 10);
+      const startMs = parseYmdUtcMs(startDay) ?? 0;
+      const endMs = parseYmdUtcMs(endDay) ?? startMs;
+      return {
+        id: t.id,
+        startDay,
+        endDay,
+        spanMs: Math.max(0, endMs - startMs),
+      };
+    })
+    .sort((a, b) => a.spanMs - b.spanMs);
+
+  const entries: DailyTravelEntry[] = [];
+  for (const [date, info] of byDay.entries()) {
+    const loc = resolveNearestCity(info.lat, info.lng);
+    let tripId: string | undefined;
+    for (const t of nonHomeTrips) {
+      if (date >= t.startDay && date <= t.endDay) {
+        tripId = t.id;
+        break;
+      }
+    }
+    entries.push({
+      date,
+      maxDistanceFromHomeKm: Math.round(info.distKm * 10) / 10,
+      farthestCity: loc.city,
+      farthestCountry: loc.country,
+      lat: info.lat,
+      lng: info.lng,
+      tripId,
+    });
+  }
+
+  entries.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return entries;
 }
 
 function pickDominantLocation(
@@ -1270,12 +1449,14 @@ export async function parseTimelineBlob(
     };
   }
 
+  const explicitHomeRef: { coord: [number, number] | null } = { coord: null };
   totalRawSegments += extractFromJsonObject(
     parsed,
     visits,
     activities,
     tripMemories,
-    formatsFound
+    formatsFound,
+    explicitHomeRef
   );
 
   // Recover real flights where Google Timeline omitted the activity segment between distant visits
@@ -1316,7 +1497,8 @@ export async function parseTimelineBlob(
     activities,
     tripMemories,
     Array.from(formatsFound).join(' + ') || 'Google Timeline JSON',
-    totalRawSegments
+    totalRawSegments,
+    explicitHomeRef.coord
   );
 }
 

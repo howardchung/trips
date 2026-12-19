@@ -71,9 +71,28 @@ export interface TimelineSourceInfo {
   geoVersion?: number;
 }
 
+export interface HomeLocation {
+  lat: number;
+  lng: number;
+  city: string;
+  country: string;
+}
+
+export interface DailyTravelEntry {
+  date: string; // Local calendar date YYYY-MM-DD
+  maxDistanceFromHomeKm: number;
+  farthestCity: string;
+  farthestCountry: string;
+  lat: number;
+  lng: number;
+  tripId?: string;
+}
+
 export interface AtlasDataset {
   source: TimelineSourceInfo;
   trips: Trip[];
   places: PlaceVisit[];
   routes: TravelRoute[];
+  homeLocation?: HomeLocation;
+  dailyLog?: DailyTravelEntry[];
 }

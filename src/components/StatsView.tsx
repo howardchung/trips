@@ -6,13 +6,22 @@ import {
   MapPin,
   Plane,
 } from 'lucide-react';
-import { AtlasDataset, TransportMode, TravelRoute } from '../types/travel';
-import { resolveNearestCity } from '../data/worldCities';
+import {
+  AtlasDataset,
+  DailyTravelEntry,
+  HomeLocation,
+  TransportMode,
+  TravelRoute,
+} from '../types/travel';
+import { haversineKm, resolveNearestCity } from '../data/worldCities';
 import { formatDistance, formatShortDate, kmToMiles } from '../utils/formatters';
+import { TravelCalendar } from './TravelCalendar';
 
 interface StatsViewProps {
   dataset: AtlasDataset;
   allRoutes: TravelRoute[];
+  allDailyLog?: DailyTravelEntry[];
+  homeLocation?: HomeLocation;
   onJumpToPlace: (placeId: string) => void;
   onFocusTripOnMap: (tripId: string) => void;
 }
@@ -59,6 +68,8 @@ const MODE_LABELS: Record<TransportMode, string> = {
 export function StatsView({
   dataset,
   allRoutes,
+  allDailyLog,
+  homeLocation,
   onJumpToPlace,
   onFocusTripOnMap,
 }: StatsViewProps) {
@@ -244,6 +255,67 @@ export function StatsView({
     );
   }, [stats.countriesVisited, countrySort]);
 
+  // Fallback daily log derived from places if a cached dataset predates dailyLog
+  const { calendarDailyLog, calendarHomeLocation } = useMemo(() => {
+    if (allDailyLog && allDailyLog.length > 0) {
+      return {
+        calendarDailyLog: allDailyLog,
+        calendarHomeLocation: homeLocation,
+      };
+    }
+    if (dataset.places.length === 0) {
+      return { calendarDailyLog: [] as DailyTravelEntry[], calendarHomeLocation: homeLocation };
+    }
+
+    let resolvedHome = homeLocation;
+    if (!resolvedHome) {
+      const counts = new Map<string, { score: number; lat: number; lng: number; city: string; country: string }>();
+      for (const p of dataset.places) {
+        const key = `${p.city}|${p.country}`;
+        const prev = counts.get(key);
+        if (prev) prev.score += p.visitCount || 1;
+        else counts.set(key, { score: p.visitCount || 1, lat: p.lat, lng: p.lng, city: p.city, country: p.country });
+      }
+      let best: { score: number; lat: number; lng: number; city: string; country: string } | null = null;
+      for (const item of counts.values()) {
+        if (!best || item.score > best.score) best = item;
+      }
+      if (best) {
+        resolvedHome = { lat: best.lat, lng: best.lng, city: best.city, country: best.country };
+      }
+    }
+
+    if (!resolvedHome) {
+      return { calendarDailyLog: [] as DailyTravelEntry[], calendarHomeLocation: undefined };
+    }
+
+    const byDay = new Map<string, DailyTravelEntry>();
+    for (const p of dataset.places) {
+      const date = p.startTime.slice(0, 10);
+      if (date.length !== 10) continue;
+      const distKm = Math.round(haversineKm(resolvedHome.lat, resolvedHome.lng, p.lat, p.lng) * 10) / 10;
+      const existing = byDay.get(date);
+      if (!existing || distKm > existing.maxDistanceFromHomeKm) {
+        byDay.set(date, {
+          date,
+          maxDistanceFromHomeKm: distKm,
+          farthestCity: p.city,
+          farthestCountry: p.country,
+          lat: p.lat,
+          lng: p.lng,
+          tripId: p.tripId,
+        });
+      }
+    }
+
+    return {
+      calendarDailyLog: Array.from(byDay.values()).sort((a, b) =>
+        a.date < b.date ? -1 : a.date > b.date ? 1 : 0
+      ),
+      calendarHomeLocation: resolvedHome,
+    };
+  }, [allDailyLog, homeLocation, dataset.places]);
+
   const toggleFlightYear = (year: number) => {
     setExpandedFlightYears((prev) => ({ ...prev, [year]: !prev[year] }));
   };
@@ -320,6 +392,13 @@ export function StatsView({
             </div>
           </div>
         </section>
+
+        {/* Travel Calendar (GitHub-style daily distance grid) */}
+        <TravelCalendar
+          dailyLog={calendarDailyLog}
+          homeLocation={calendarHomeLocation}
+          onFocusTripOnMap={onFocusTripOnMap}
+        />
 
         {/* Breakdown Split */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-7">
