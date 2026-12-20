@@ -11,9 +11,10 @@ import {
   kmToMiles,
 } from './formatters';
 
-const MIN_BIG_TRIP_DAYS = 3;
-const MIN_BIG_TRIP_DISTANCE_FROM_HOME_MILES = 300;
-const FALLBACK_MIN_TOTAL_MILES = 600;
+const MIN_BIG_TRIP_DAYS = 4;
+const MIN_BIG_TRIP_DISTANCE_FROM_HOME_MILES = 500;
+const MIN_INTERNATIONAL_BIG_TRIP_DAYS = 3;
+const FALLBACK_MIN_TOTAL_MILES = 1000;
 const MS_PER_DAY = 86_400_000;
 
 function isHomeArchiveTrip(trip: Trip): boolean {
@@ -75,9 +76,9 @@ function resolveEffectiveHomeLocation(
 
 /**
  * Returns a non-destructive derived dataset containing only "big trips":
- * non-home trips that are either international (visiting a country outside
- * the user's home country) or multi-day (3+ days) and far from home
- * (farthest stop 300+ miles from home).
+ * non-home trips that are either international for 3+ days (visiting a
+ * country outside the user's home country) or multi-day (4+ days) and far
+ * from home (farthest stop 500+ miles from home).
  */
 export function filterBigTrips(dataset: AtlasDataset): AtlasDataset {
   const placesByTrip = new Map<string, PlaceVisit[]>();
@@ -93,10 +94,11 @@ export function filterBigTrips(dataset: AtlasDataset): AtlasDataset {
   const trips = dataset.trips.filter((trip) => {
     if (isHomeArchiveTrip(trip)) return false;
 
+    const durationDays = getTripDurationDays(trip);
     const tripPlaces = placesByTrip.get(trip.id) || [];
 
-    // 1. International trip: any stop or trip country differs from home country
-    if (homeCountry) {
+    // 1. International trip (3+ days): any stop or trip country differs from home country
+    if (homeCountry && durationDays >= MIN_INTERNATIONAL_BIG_TRIP_DAYS) {
       const tripCountry = normalizeCountry(trip.country);
       if (tripCountry && tripCountry !== homeCountry) {
         return true;
@@ -109,8 +111,8 @@ export function filterBigTrips(dataset: AtlasDataset): AtlasDataset {
       }
     }
 
-    // 2. Multi-day (3+ days) and far from home (300+ miles)
-    if (getTripDurationDays(trip) < MIN_BIG_TRIP_DAYS) {
+    // 2. Multi-day (4+ days) and far from home (500+ miles)
+    if (durationDays < MIN_BIG_TRIP_DAYS) {
       return false;
     }
 

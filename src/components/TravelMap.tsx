@@ -542,14 +542,14 @@ function TravelMapInner({
                 <div className="pt-1">
                   <label
                     className="flex items-center justify-between gap-3 cursor-pointer select-none"
-                    title="3+ days and 300+ miles from home, or international"
+                    title="4+ days and 500+ miles from home, or 3+ day international"
                   >
                     <div>
                       <span className="text-xs font-medium text-slate-600 block">
                         Big trips only
                       </span>
                       <span className="text-[11px] text-slate-400 block">
-                        3+ days &amp; 300+ mi from home, or international
+                        4+ days &amp; 500+ mi from home, or 3+ day international
                       </span>
                     </div>
                     <button
