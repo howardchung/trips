@@ -19,13 +19,11 @@ import {
 } from './utils/storage';
 import { PARSER_VERSION, parseTimelineBlob } from './utils/timelineParser';
 import {
-  filterLongTrips,
-  filterOutSeattle,
+  filterBigTrips,
   reconcileAtlasLocations,
-} from './utils/seattleFilter';
+} from './utils/tripFilters';
 
-const EXCLUDE_SEATTLE_KEY = 'howard-atlas-exclude-seattle';
-const LONG_TRIPS_ONLY_KEY = 'howard-atlas-long-trips-only';
+const BIG_TRIPS_ONLY_KEY = 'howard-atlas-big-trips-only';
 
 const EMPTY_ATLAS: AtlasDataset = {
   source: {
@@ -48,47 +46,28 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [bootStatus, setBootStatus] = useState<string | null>(null);
-  const [excludeSeattle, setExcludeSeattle] = useState<boolean>(() => {
+  const [bigTripsOnly, setBigTripsOnly] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem(EXCLUDE_SEATTLE_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const [longTripsOnly, setLongTripsOnly] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(LONG_TRIPS_ONLY_KEY) === 'true';
+      return window.localStorage.getItem(BIG_TRIPS_ONLY_KEY) === 'true';
     } catch {
       return false;
     }
   });
 
   const displayDataset = useMemo(() => {
-    let next = dataset;
-    if (excludeSeattle) next = filterOutSeattle(next);
-    if (longTripsOnly) next = filterLongTrips(next, 1000);
-    return next;
-  }, [dataset, excludeSeattle, longTripsOnly]);
+    return bigTripsOnly ? filterBigTrips(dataset) : dataset;
+  }, [dataset, bigTripsOnly]);
 
-  const handleToggleExcludeSeattle = useCallback((next: boolean) => {
-    setExcludeSeattle(next);
+  const handleToggleBigTripsOnly = useCallback((next: boolean) => {
+    setBigTripsOnly(next);
     try {
-      window.localStorage.setItem(EXCLUDE_SEATTLE_KEY, String(next));
+      window.localStorage.setItem(BIG_TRIPS_ONLY_KEY, String(next));
     } catch {
       // Ignore storage errors
     }
   }, []);
 
-  const handleToggleLongTripsOnly = useCallback((next: boolean) => {
-    setLongTripsOnly(next);
-    try {
-      window.localStorage.setItem(LONG_TRIPS_ONLY_KEY, String(next));
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
-
-  // Clear selection if hiding Seattle removes the active trip or place
+  // Clear selection if active filter removes the selected trip or place
   useEffect(() => {
     if (selectedTripId && !displayDataset.trips.some((t) => t.id === selectedTripId)) {
       setSelectedTripId(null);
@@ -274,10 +253,8 @@ export default function App() {
           dataset={displayDataset}
           selectedTripId={selectedTripId}
           selectedPlaceId={selectedPlaceId}
-          excludeSeattle={excludeSeattle}
-          onToggleExcludeSeattle={handleToggleExcludeSeattle}
-          longTripsOnly={longTripsOnly}
-          onToggleLongTripsOnly={handleToggleLongTripsOnly}
+          bigTripsOnly={bigTripsOnly}
+          onToggleBigTripsOnly={handleToggleBigTripsOnly}
           onSelectTrip={(id) => {
             setSelectedTripId(id);
             setSelectedPlaceId(null);

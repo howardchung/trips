@@ -71,10 +71,8 @@ interface TravelMapProps {
   dataset: AtlasDataset;
   selectedTripId: string | null;
   selectedPlaceId: string | null;
-  excludeSeattle: boolean;
-  onToggleExcludeSeattle: (exclude: boolean) => void;
-  longTripsOnly: boolean;
-  onToggleLongTripsOnly: (onlyLong: boolean) => void;
+  bigTripsOnly: boolean;
+  onToggleBigTripsOnly: (onlyBig: boolean) => void;
   onSelectTrip: (tripId: string | null) => void;
   onSelectPlace: (placeId: string | null) => void;
   onUpdatePlace: (placeId: string, updates: Partial<PlaceVisit>) => void;
@@ -260,10 +258,8 @@ function TravelMapInner({
   dataset,
   selectedTripId,
   selectedPlaceId,
-  excludeSeattle,
-  onToggleExcludeSeattle,
-  longTripsOnly,
-  onToggleLongTripsOnly,
+  bigTripsOnly,
+  onToggleBigTripsOnly,
   onSelectTrip,
   onSelectPlace,
   onUpdatePlace,
@@ -543,44 +539,31 @@ function TravelMapInner({
                   </div>
                 )}
 
-                <div className="space-y-2 pt-1">
-                  <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
-                    <span className="text-xs font-medium text-slate-600">
-                      Hide Washington &amp; Oregon
-                    </span>
+                <div className="pt-1">
+                  <label
+                    className="flex items-center justify-between gap-3 cursor-pointer select-none"
+                    title="3+ days and 300+ miles from home, or international"
+                  >
+                    <div>
+                      <span className="text-xs font-medium text-slate-600 block">
+                        Big trips only
+                      </span>
+                      <span className="text-[11px] text-slate-400 block">
+                        3+ days &amp; 300+ mi from home, or international
+                      </span>
+                    </div>
                     <button
                       type="button"
                       role="switch"
-                      aria-checked={excludeSeattle}
-                      onClick={() => onToggleExcludeSeattle(!excludeSeattle)}
+                      aria-checked={bigTripsOnly}
+                      onClick={() => onToggleBigTripsOnly(!bigTripsOnly)}
                       className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] focus-visible:ring-offset-1 ${
-                        excludeSeattle ? 'bg-[#1D4ED8]' : 'bg-slate-200'
+                        bigTripsOnly ? 'bg-[#1D4ED8]' : 'bg-slate-200'
                       }`}
                     >
                       <span
                         className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
-                          excludeSeattle ? 'translate-x-4.5' : 'translate-x-1'
-                        }`}
-                      />
-                    </button>
-                  </label>
-
-                  <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
-                    <span className="text-xs font-medium text-slate-600">
-                      Over 1,000 miles only
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={longTripsOnly}
-                      onClick={() => onToggleLongTripsOnly(!longTripsOnly)}
-                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] focus-visible:ring-offset-1 ${
-                        longTripsOnly ? 'bg-[#1D4ED8]' : 'bg-slate-200'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
-                          longTripsOnly ? 'translate-x-4.5' : 'translate-x-1'
+                          bigTripsOnly ? 'translate-x-4.5' : 'translate-x-1'
                         }`}
                       />
                     </button>
