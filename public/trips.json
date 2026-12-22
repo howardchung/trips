@@ -1,0 +1,98 @@
+[
+  {
+    "name": "Around the World in Twenty Days",
+    "start": "2026-08-26",
+    "duration_days": 19,
+    "description": "A westward circumnavigation of the globe: American Samoa, Samoa, Sydney, Singapore, Doha, Rome, Vatican City, and Virginia (Shenandoah and New River Gorge NPs)."
+  },
+  {
+    "name": "Alaska Pt. 2",
+    "start": "2026-08-01",
+    "duration_days": 6,
+    "description": "Second trip to visit Alaska's last 4 parks: Katmai, Lake Clark, Kobuk Valley, and Gates of the Arctic."
+  },
+  {
+    "name": "Rio De Janeiro",
+    "start": "2026-07-05",
+    "duration_days": 7,
+    "description": "A weeklong trip to Rio de Janeiro, Brazil."
+  },
+  {
+    "name": "Europe Pt. 2",
+    "start": "2026-03-22",
+    "duration_days": 9,
+    "description": "Second trip exploring Western Europe: Paris, Luxembourg, Belgium, the Netherlands, and Cologne, Germany."
+  },
+  {
+    "name": "The Bahamas/Southern Parks",
+    "start": "2025-12-15",
+    "duration_days": 7,
+    "description": "A few days in the Bahamas spent amongst a trip to Mammoth Cave and Hot Springs NPs."
+  },
+  {
+    "name": "Iceland/Scotland",
+    "start": "2025-09-27",
+    "duration_days": 15,
+    "description": "Driving around Iceland on the Ring Road and the UK (the Scottish Highlands, Inverness, Skye, and London via the Caledonian Sleeper)."
+  },
+  {
+    "name": "The Southeast Parks",
+    "start": "2025-09-12",
+    "duration_days": 7,
+    "description": "Visiting Charleston, Asheville, and national parks in the Southeast: Congaree and Great Smoky Mountains."
+  },
+  {
+    "name": "The Midwest Parks",
+    "start": "2025-08-03",
+    "duration_days": 7,
+    "description": "Upper Midwest road trip through Minnesota's North Shore, Wisconsin, and Michigan's Upper Peninsula, visiting Voyageurs, Isle Royale, and Painted Rocks."
+  },
+  {
+    "name": "Europe Pt. 1",
+    "start": "2025-02-12",
+    "duration_days": 8,
+    "description": "First trip exploring Europe: Seville and Barcelona in Spain, then Paris, France."
+  },
+  {
+    "name": "Alaska Pt. 1",
+    "start": "2024-08-11",
+    "duration_days": 13,
+    "description": "Alaska by cruise ship and road: Ketchikan, Juneau, Whittier, Anchorage, visiting Glacier Bay, Wrangell-St. Elias, Denali, and Kenai Fjords."
+  },
+  {
+    "name": "South Korea",
+    "start": "2024-05-01",
+    "duration_days": 11,
+    "description": "Trip to South Korea: Seoul, Busan, and Jeju."
+  },
+  {
+    "name": "Florida Parks",
+    "start": "2024-02-21",
+    "duration_days": 9,
+    "description": "St. Thomas, Miami and the Florida Keys, visiting Dry Tortugas, Everglades, Biscayne, and Virgin Islands NPs."
+  },
+  {
+    "name": "Big Park Loop",
+    "start": "2023-07-22",
+    "duration_days": 21,
+    "description": "14 national parks across Nevada, Arizona, New Mexico (Carlsbad, Roswell), Texas, Colorado, the Dakotas, and Montana"
+  },
+  {
+    "name": "Hawaii: The Big Island",
+    "start": "2023-01-18",
+    "duration_days": 3,
+    "description": "Trip to the Big Island of Hawaii and Hawaii Volcanoes NP."
+  },
+  {
+    "name": "West Coast Down the 101",
+    "start": "2022-06-05",
+    "duration_days": 15,
+    "description": "Road trip down US Route 101 along the Oregon and California coasts, through San Francisco, Joshua Tree, Utah, the Grand Canyon, and home via Medford, visiting 14 national parks."
+  },
+  {
+    "name": "50 States in 50 Days",
+    "start": "2021-08-14",
+    "duration_days": 51,
+    "description": "Visiting all 50 US states in 50 days, including 12 national parks: a 46-day, 12,600 mile cross-country loop followed by flights to Anchorage and Maui."
+  }
+]

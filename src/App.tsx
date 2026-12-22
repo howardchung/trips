@@ -25,6 +25,53 @@ import {
 
 const BIG_TRIPS_ONLY_KEY = 'howard-atlas-big-trips-only';
 
+interface TripAnnotation {
+  name: string;
+  start: string;
+  duration_days?: number;
+  description?: string;
+  hideFromSite?: boolean;
+}
+
+function applyTripAnnotations(
+  atlas: AtlasDataset,
+  annotations: TripAnnotation[]
+): AtlasDataset {
+  if (annotations.length === 0 || atlas.trips.length === 0) return atlas;
+  const DAY_MS = 86_400_000;
+  const TOLERANCE_MS = 4 * DAY_MS;
+
+  const trips = atlas.trips.map((trip) => {
+    const tripStart = Date.parse(trip.startDate);
+    const tripEnd = Date.parse(trip.endDate);
+    if (!Number.isFinite(tripStart) || !Number.isFinite(tripEnd)) return trip;
+
+    let best: TripAnnotation | null = null;
+    let bestOverlap = -1;
+    for (const ann of annotations) {
+      const annStart = Date.parse(ann.start);
+      if (!Number.isFinite(annStart)) continue;
+      const annEnd = annStart + (ann.duration_days || 1) * DAY_MS;
+      if (tripStart <= annEnd + TOLERANCE_MS && tripEnd >= annStart - TOLERANCE_MS) {
+        const overlap = Math.min(tripEnd, annEnd) - Math.max(tripStart, annStart);
+        if (overlap > bestOverlap) {
+          bestOverlap = overlap;
+          best = ann;
+        }
+      }
+    }
+
+    if (!best) return trip;
+    return {
+      ...trip,
+      title: best.name,
+      summary: best.description || trip.summary,
+    };
+  });
+
+  return { ...atlas, trips };
+}
+
 const EMPTY_ATLAS: AtlasDataset = {
   source: {
     fileName: 'No timeline loaded',
@@ -46,6 +93,7 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [bootStatus, setBootStatus] = useState<string | null>(null);
+  const [tripAnnotations, setTripAnnotations] = useState<TripAnnotation[]>([]);
   const [bigTripsOnly, setBigTripsOnly] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(BIG_TRIPS_ONLY_KEY) === 'true';
@@ -54,9 +102,25 @@ export default function App() {
     }
   });
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/trips.json')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && Array.isArray(json)) {
+          setTripAnnotations(json);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const displayDataset = useMemo(() => {
-    return bigTripsOnly ? filterBigTrips(dataset) : dataset;
-  }, [dataset, bigTripsOnly]);
+    const annotated = applyTripAnnotations(dataset, tripAnnotations);
+    return bigTripsOnly ? filterBigTrips(annotated) : annotated;
+  }, [dataset, tripAnnotations, bigTripsOnly]);
 
   const handleToggleBigTripsOnly = useCallback((next: boolean) => {
     setBigTripsOnly(next);
